@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+#backend
+backend/__pycache__/
+
+# FastAPI / Uvicorn
+*.log
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# VSCode / Cursor / IDE
+.vscode/
+.idea/
+.cursor/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+!*.env.example
+
+# Database / data
+*.sqlite3
+*.db
+*.db-*
+
+# Node / frontend (for future dashboard)
+node_modules/
+*.tsbuildinfo
+
