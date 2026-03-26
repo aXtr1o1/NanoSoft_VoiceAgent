@@ -20,6 +20,17 @@ backend/__pycache__/
 build/
 dist/
 *.egg-info/
+pip-wheel-metadata/
+
+# Test / typecheck / lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+.nox/
 
 # VSCode / Cursor / IDE
 .vscode/
@@ -43,4 +54,21 @@ Thumbs.db
 # Node / frontend (for future dashboard)
 node_modules/
 *.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.yarn/
+.yarnrc.yml
+
+# Next.js build output / caches
+.next/
+out/
+.turbo/
+.vercel/
+
+# App logs / generated transcripts
+logs/
+frontend/logs/
 
