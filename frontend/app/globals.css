@@ -5,6 +5,16 @@
   --foreground: #171717;
 }
 
+/* Ensure theme variables update when theme class is applied to html/body */
+html.theme-dark {
+  --background: #000000 !important;
+  --foreground: #ffffff !important;
+}
+html.theme-light {
+  --background: #ffffff !important;
+  --foreground: #171717 !important;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -24,3 +34,500 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+/* Modal open: blur background content and prevent interaction */
+.modal-open {
+  filter: blur(6px);
+  transition: filter 160ms ease;
+}
+ * {
+          margin: 0;
+          padding: 0;
+          box-sizing: border-box;
+        }
+
+        body {
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+            'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+          background: #fafafa;
+          color: #111;
+        }
+
+        /* NanoSoft Root */
+        .NanoSoft-root {
+          display: flex;
+          min-height: 100vh;
+          background: #fafafa;
+          color: #111;
+        }
+
+        /* Sidebar */
+        .NanoSoft-sidebar {
+          width: 260px;
+          background: #fff;
+          border-right: 1px solid #eef2f5;
+          padding: 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .sidebar-top {
+          padding-bottom: 12px;
+          border-bottom: 1px solid #f0f0f0;
+        }
+
+        .logo {
+          font-size: 20px;
+          margin-bottom: 8px;
+          font-weight: 700;
+        }
+
+        .brand {
+          font-weight: 700;
+          font-size: 14px;
+          color: #111;
+          margin-bottom: 4px;
+        }
+
+        .subtitle {
+          font-size: 12px;
+          color: #6b7280;
+          margin-bottom: 8px;
+        }
+
+        /* Navigation */
+        .sidebar-nav {
+          display: flex;
+          flex-direction: column;
+          gap: 0;
+        }
+
+        .nav-item {
+          display: block;
+          width: 100%;
+          text-align: left;
+          padding: 10px;
+          border-radius: 6px;
+          background: transparent;
+          border: none;
+          color: #374151;
+          margin-bottom: 6px;
+          font-size: 13px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .nav-item:hover {
+          background: #f3f4f6;
+        }
+
+        .nav-item.active {
+          background: #eef8ff;
+          color: #0b5cff;
+          font-weight: 500;
+        }
+
+        /* Sidebar Sections */
+        .sidebar-section {
+          margin-top: 8px;
+        }
+
+        .section-title {
+          font-size: 11px;
+          color: #6b7280;
+          text-transform: uppercase;
+          font-weight: 600;
+          margin-bottom: 6px;
+          padding: 0 4px;
+        }
+
+        .conv-item {
+          display: block;
+          width: 100%;
+          text-align: left;
+          padding: 8px;
+          border-radius: 6px;
+          background: transparent;
+          border: none;
+          color: #374151;
+          margin-bottom: 6px;
+          font-size: 13px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .conv-item:hover {
+          background: #f3f4f6;
+        }
+
+        /* Sidebar Footer */
+        .sidebar-footer {
+          margin-top: auto;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          padding-top: 12px;
+          border-top: 1px solid #f0f0f0;
+        }
+
+        .trial {
+          font-size: 13px;
+          color: #059669;
+          font-weight: 500;
+        }
+
+        .contact-sales {
+          width: 100%;
+          padding: 10px;
+          border-radius: 6px;
+          border: 1px solid #e6eef9;
+          background: #fff;
+          color: #374151;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .contact-sales:hover {
+          background: #f9fafb;
+          border-color: #d1d5db;
+        }
+
+        .settings {
+          width: 100%;
+          padding: 10px;
+          border-radius: 6px;
+          border: 1px solid #e6eef9;
+          background: #fff;
+          color: #374151;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .settings:hover {
+          background: #f9fafb;
+          border-color: #d1d5db;
+        }
+
+        /* Main Content */
+        .NanoSoft-main {
+          flex: 1;
+          padding: 24px;
+          height: 100vh;
+          overflow-y: auto;
+          -ms-overflow-style: none; /* IE and Edge */
+          scrollbar-width: none; /* Firefox */
+        }
+
+        /* Hide WebKit scrollbars while preserving scroll functionality */
+        .NanoSoft-main::-webkit-scrollbar {
+          width: 0px;
+          height: 0px;
+          display: none;
+        }
+
+        /* Header */
+        .main-header {
+          position: relative;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 24px;
+        }
+
+        .agent-name {
+          font-size: 20px;
+          font-weight: 700;
+          color: #111;
+        }
+
+        .agent-meta {
+          position: absolute;
+          left: 50%;
+          top: 50%;
+          transform: translate(-50%, -50%);
+          font-size: 12px;
+          color: #6b7280;
+          white-space: nowrap;
+        }
+
+        .header-right {
+          margin-left: auto;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+
+        .call-Agent {
+          padding: 6px 10px;
+          border-radius: 6px;
+          border: 1px solid #e6eef9;
+          background: #fff;
+          color: #374151;
+          font-size: 12px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: all 0.15s ease;
+          margin-left: auto;
+        }
+
+        .call-Agent:hover {
+          border-color: #d1d5db;
+          background: #f9fafb;
+        }
+
+        /* Content Grid */
+        .content-grid {
+          display: grid;
+          grid-template-columns: 360px 1fr;
+          gap: 20px;
+        }
+
+        /* Panel */
+        .panel {
+          background: #fff;
+          border: 1px solid #eef2f5;
+          padding: 18px;
+          border-radius: 8px;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        }
+
+        .panel h3 {
+          font-size: 14px;
+          font-weight: 600;
+          color: #111;
+          margin-bottom: 16px;
+        }
+
+        .panel.large {
+          min-height: 320px;
+        }
+
+        /* Form Row */
+        .form-row {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          margin-top: 12px;
+        }
+
+        .form-row label {
+          font-size: 13px;
+          color: #374151;
+          font-weight: 500;
+        }
+
+        .form-row select,
+        .form-row textarea {
+          padding: 10px;
+          border: 1px solid #e6eef5;
+          border-radius: 6px;
+          font-size: 13px;
+          color: #111;
+          background: #fff;
+          font-family: inherit;
+          transition: all 0.2s ease;
+        }
+
+        .form-row select:hover,
+        .form-row textarea:hover {
+          border-color: #d1d5db;
+        }
+
+        .form-row select:focus,
+        .form-row textarea:focus {
+          outline: none;
+          border-color: #0b5cff;
+          box-shadow: 0 0 0 3px rgba(11, 92, 255, 0.1);
+        }
+
+        .form-row select {
+          cursor: pointer;
+          appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%236b7280' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 10px center;
+          padding-right: 30px;
+        }
+
+        .form-row textarea {
+          resize: vertical;
+          min-height: 80px;
+        }
+
+        .char-count {
+          font-size: 11px;
+          color: #9ca3af;
+          text-align: right;
+          margin-top: 4px;
+        }
+
+        /* Behaviour Box */
+        .behaviour-box {
+          background: #fbfdff;
+          padding: 12px;
+          border-radius: 6px;
+          border: 1px solid #eef6ff;
+        }
+
+        .behaviour-box p {
+          font-size: 13px;
+          color: #374151;
+          margin-bottom: 12px;
+        }
+
+        .behaviour-box p:first-child {
+          font-weight: 600;
+          color: #111;
+        }
+
+        .behaviour-textarea {
+          width: 100%;
+          padding: 10px;
+          border: 1px solid #e6eef5;
+          border-radius: 6px;
+          font-size: 13px;
+          color: #111;
+          background: #fff;
+          font-family: inherit;
+          min-height: 120px;
+          resize: vertical;
+          margin-top: 8px;
+        }
+
+        .behaviour-textarea:focus {
+          outline: none;
+          border-color: #0b5cff;
+          box-shadow: 0 0 0 3px rgba(11, 92, 255, 0.1);
+        }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+          .content-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        @media (max-width: 768px) {
+          .NanoSoft-root {
+            flex-direction: column;
+          }
+
+          .NanoSoft-sidebar {
+            width: 100%;
+            border-right: none;
+            border-bottom: 1px solid #eef2f5;
+            padding: 16px;
+          }
+
+          .NanoSoft-main {
+            padding: 16px;
+          }
+
+          .main-header {
+            flex-wrap: wrap;
+          }
+
+        }
+        /* Strict Black & White Dark Theme */
+        .theme-dark, .theme-dark body, .theme-dark .NanoSoft-root {
+          background: #000 !important;
+          color: #fff !important;
+        }
+
+        /* Force white text and black backgrounds, remove colored accents */
+        .theme-dark * {
+          color: #fff !important;
+          background-color: #000 !important;
+          border-color: rgba(255,255,255,0.06) !important;
+        }
+
+        .theme-dark a, .theme-dark button, .theme-dark input, .theme-dark select, .theme-dark textarea {
+          color: #fff !important;
+          background-color: #000 !important;
+          border-color: rgba(255,255,255,0.06) !important;
+        }
+
+        .theme-dark .nav-item.active {
+          background: rgba(255,255,255,0.02) !important;
+          color: #fff !important;
+        }
+
+        .theme-dark .nav-item:hover,
+        .theme-dark .conv-item:hover,
+        .theme-dark .contact-sales:hover,
+        .theme-dark .settings:hover {
+          background: rgba(255,255,255,0.03) !important;
+        }
+
+        /* Remove blue focus rings */
+        .theme-dark :focus {
+          outline: none !important;
+          box-shadow: none !important;
+          border-color: rgba(255,255,255,0.12) !important;
+        }
+
+        /* Panels and cards use pure black background with subtle borders */
+        .theme-dark .panel,
+        .theme-dark .behaviour-box,
+        .theme-dark .NanoSoft-sidebar,
+        .theme-dark .NanoSoft-main {
+          background: #000 !important;
+          color: #fff !important;
+          border: 1px solid rgba(255,255,255,0.06) !important;
+        }
+
+        /* Form controls appearance */
+        .theme-dark .form-row select,
+        .theme-dark .form-row textarea,
+        .theme-dark input,
+        .theme-dark select,
+        .theme-dark textarea {
+          background: #000 !important;
+          color: #fff !important;
+          border: 1px solid rgba(255,255,255,0.06) !important;
+        }
+
+        /* Ensure tables and headings are white */
+        .theme-dark table, .theme-dark th, .theme-dark td, .theme-dark h1, .theme-dark h2, .theme-dark h3 {
+          color: #fff !important;
+        }
+
+        /* Keep modal overlay neutral (no additional tint) */
+        .theme-dark .modal-open {
+          filter: blur(6px);
+          background: transparent !important;
+        }
+
+        /* Links as white, no accent colors */
+        .theme-dark a { color: #fff !important; text-decoration: underline; }
+
+        /* Theme toggle button styling */
+        .theme-toggle {
+          padding: 8px;
+          border-radius: 999px;
+          border: 1px solid rgba(0,0,0,0.08);
+          background: #fff;
+          color: #111;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .theme-dark .theme-toggle {
+          border: 1px solid rgba(255,255,255,0.06) !important;
+          background: #000 !important;
+          color: #fff !important;
+        }
+
+
+          .agent-meta,
+          .call-Agent {
+            margin-left: 0;
+            margin-top: 8px;
+            width: 100%;
+          }
+        
+
