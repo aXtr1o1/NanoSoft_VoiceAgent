@@ -1,0 +1,76 @@
+from sqlalchemy.orm import Session
+from datetime import datetime
+from uuid import UUID
+from models.conversation import Conversation
+from models.data_collection_result import DataCollectionResult
+from services.elevenlabs import fetch_conversation
+from logger import get_logger
+
+logger = get_logger("services.conversation")
+
+
+async def save_conversation_to_db(
+    db: Session,
+    user_id: UUID,
+    agent_id: UUID,
+    elevenlabs_conversation_id: str
+) -> Conversation:
+
+    logger.info(f"Saving conversation | user_id={user_id} | agent_id={agent_id} | elevenlabs_conversation_id={elevenlabs_conversation_id}")
+
+    # Fetch full conversation data from ElevenLabs
+    data = await fetch_conversation(elevenlabs_conversation_id)
+
+    transcript = data.get("transcript", [])
+    metadata = data.get("metadata", {})
+    analysis = data.get("analysis", {})
+    data_collection = analysis.get("data_collection_results", {})
+    summary = analysis.get("transcript_summary", None)
+
+    logger.debug(f"Transcript lines={len(transcript)} | Data collection fields={list(data_collection.keys())}")
+
+    # Parse times and duration
+    start_time = metadata.get("start_time_unix_secs")
+    end_time = metadata.get("call_end_time_unix_secs") or metadata.get("end_time_unix_secs")
+    duration = 0
+
+    started_at = datetime.utcfromtimestamp(start_time) if start_time else None
+    ended_at = datetime.utcfromtimestamp(end_time) if end_time else None
+
+    if started_at and ended_at:
+        duration = int((ended_at - started_at).total_seconds())
+
+    logger.debug(f"Duration={duration}s | started_at={started_at} | ended_at={ended_at}")
+
+    # Save conversation row with transcript as JSON
+    conversation = Conversation(
+        user_id=user_id,
+        agent_id=agent_id,
+        elevenlabs_conversation_id=elevenlabs_conversation_id,
+        duration_seconds=duration,
+        started_at=started_at,
+        ended_at=ended_at,
+        status=data.get("status", "completed"),
+        transcript=transcript,
+        summary=summary
+    )
+    db.add(conversation)
+    db.flush()
+
+    logger.debug(f"Conversation row created | conversation_id={conversation.id}")
+
+    # Save data collection results
+    for field_name, field_data in data_collection.items():
+        result = DataCollectionResult(
+            conversation_id=conversation.id,
+            field_name=field_name,
+            field_value=str(field_data.get("value", "")) if field_data.get("value") else None
+        )
+        db.add(result)
+        logger.debug(f"Data collection saved | field={field_name} | value={field_data.get('value')}")
+
+    db.commit()
+    db.refresh(conversation)
+
+    logger.info(f"Conversation saved successfully | conversation_id={conversation.id} | duration={duration}s")
+    return conversation
