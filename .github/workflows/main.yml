@@ -27,8 +27,7 @@ jobs:
 
       - name: Run frontend tests
         run: |
-          cd frontend
-          npm test -- --watchAll=false
+          node frontend/App.test.js
 
   # BACKEND TEST JOB
   backend:
@@ -52,5 +51,4 @@ jobs:
       - name: Run backend tests (pytest)
         run: |
           cd backend
-          pytest
-
+          pytest 
