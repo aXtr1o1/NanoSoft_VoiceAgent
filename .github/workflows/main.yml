@@ -1,62 +1,56 @@
 name: CI/CD-Frontend & Backend Deployment
 
 on:
-pull_request:
-branches:
-- Testing
+  pull_request:
+    branches:
+      - Testing
 
 jobs:
+  # FRONTEND TEST JOB
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-#  FRONTEND TEST JOB
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
 
-frontend:
-runs-on: ubuntu-latest
-steps:
-- name: Checkout code
-uses: actions/checkout@v4
+      - name: Install frontend dependencies
+        run: |
+          cd frontend
+          npm ci --prefer-offline --no-audit || npm install
 
-```
-  - name: Setup Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: "18"
-      cache: "npm"
-      cache-dependency-path: frontend/package-lock.json
+      - name: Run frontend tests
+        run: |
+          cd frontend
+          npm test -- --watchAll=false
 
-  - name: Install frontend dependencies
-    run: |
-      cd frontend
-      npm ci --prefer-offline --no-audit || npm install
+  # BACKEND TEST JOB
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-  - name: Run frontend tests
-    run: |
-      cd frontend
-      npm test -- --watchAll=false
-```
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-#  BACKEND TEST JOB
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          cd backend
+          pip install -r requirements.txt
+          pip install pytest
 
-backend:
-runs-on: ubuntu-latest
-steps:
-- name: Checkout code
-uses: actions/checkout@v4
+      - name: Run backend tests (pytest)
+        run: |
+          cd backend
+          pytest
 
-```
-  - name: Setup Python
-    uses: actions/setup-python@v5
-    with:
-      python-version: "3.11"
-
-  - name: Install backend dependencies
-    run: |
-      python -m pip install --upgrade pip
-      cd backend
-      pip install -r requirements.txt
-      pip install pytest
-
-  - name: Run backend tests (pytest)
-    run: |
-      cd backend
-      pytest
-```
