@@ -27,6 +27,16 @@ html.theme-light {
     --background: #0a0a0a;
     --foreground: #ededed;
   }
+  
+  /* Fix Canvas rendering in dark mode */
+  canvas {
+    filter: brightness(1.2) contrast(1.1);
+  }
+  
+  /* Ensure SVG waveforms render on dark backgrounds */
+  svg {
+    filter: drop-shadow(0 0 10px rgba(0, 245, 255, 0.3));
+  }
 }
 
 body {
@@ -262,16 +272,16 @@ body {
         }
 
         .call-Agent {
-          padding: 6px 10px;
+          padding: 8px 16px;
           border-radius: 6px;
           border: 1px solid #e6eef9;
           background: #fff;
           color: #374151;
-          font-size: 12px;
+          font-size: 13px;
           font-weight: 500;
           cursor: pointer;
           transition: all 0.15s ease;
-          margin-left: auto;
+          min-width: 110px;
         }
 
         .call-Agent:hover {

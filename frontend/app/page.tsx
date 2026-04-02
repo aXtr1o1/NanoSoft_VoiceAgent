@@ -1,16 +1,33 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
+import { getUserIdFromUrl, createUserHeader } from "./api/users";
 
-function formatDuration(seconds: number) {
-  const m = Math.floor(seconds / 60).toString().padStart(2, "0");
-  const s = (seconds % 60).toString().padStart(2, "0");
-  return `${m}:${s}`;
-}
+type VoiceOption = {
+  voice_id: string;
+  name: string;
+  category?: string;
+};
 
-export default function Dashboard() {
+type DbAgent = {
+  id: string;
+  user_id: string;
+  elevenlabs_agent_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+function DashboardContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlUserHeader = typeof window !== 'undefined' ? getUserIdFromUrl(new URL(window.location.href)) : null;
+  const userId = urlUserHeader?.["user-id"] || searchParams.get("user_id") || "";
+
   const [language, setLanguage] = useState("English");
+  const [agentName, setAgentName] = useState("NanoSoft Agent");
   const [greetingMode, setGreetingMode] = useState("Standard Greeting Message");
   const [greetingMessage, setGreetingMessage] = useState(
     "Hello this is Agent, How can I assist you today?"
@@ -18,20 +35,133 @@ export default function Dashboard() {
   const [rulesAndTone, setRulesAndTone] = useState(
     "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers."
   );
+  const [dataFieldsInput, setDataFieldsInput] = useState("");
+  const [isCallingAgent, setIsCallingAgent] = useState(false);
+  const [dbAgents, setDbAgents] = useState<DbAgent[]>([]);
+  const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
+  const [isCallDropdownOpen, setIsCallDropdownOpen] = useState(false);
+  const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [showValidationGlow, setShowValidationGlow] = useState(false);
+  const callDropdownRef = useRef<HTMLDivElement | null>(null);
     const handleSelectLLM = (name: string) => {
       console.log("Selected LLM", name);
     };
 
-    const handleEnableExpressive = () => {
-      console.log("Expressive Mode enabled");
+    const parseDataCollectionFields = () => {
+      const lines = dataFieldsInput
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+
+      return Array.from(new Set(lines));
     };
 
-    const handleDismissExpressive = () => {
-      console.log("Expressive Mode dismissed");
+    const getMissingRequiredFields = () => {
+      const missing: string[] = [];
+      const parsedDataFields = parseDataCollectionFields();
+
+      if (!userId) missing.push("user_id");
+      if (!agentName.trim()) missing.push("name");
+      if (!rulesAndTone.trim()) missing.push("system_prompt");
+      if (!selectedVoiceId) missing.push("voice_id");
+      if (parsedDataFields.length === 0) missing.push("data_fields");
+
+      return missing;
     };
 
-    const handleSelectVoice = (voice: string) => {
-      console.log("Selected voice", voice);
+    const showRequiredFieldsWarning = (missing: string[]) => {
+      setMissingFields(missing);
+      setShowValidationGlow(true);
+      setTimeout(() => {
+        setShowValidationGlow(false);
+        setMissingFields([]);
+      }, 1500);
+      setView("config");
+    };
+
+    const requiredGlowStyle = showValidationGlow
+      ? {
+          border: "1px solid rgba(255, 0, 60, 0.85)",
+          boxShadow: "0 0 0 1px rgba(255,0,60,0.35), 0 0 20px rgba(255,0,60,0.35)",
+          borderRadius: 10,
+        }
+      : undefined;
+
+    const getFieldGlowStyle = (keys: string[]) => {
+      if (!showValidationGlow) return undefined;
+      const isMissing = keys.some((key) => missingFields.includes(key));
+      return isMissing ? requiredGlowStyle : undefined;
+    };
+
+    const handleSaveAgent = async () => {
+      const missing = getMissingRequiredFields();
+
+      if (missing.length > 0) {
+        showRequiredFieldsWarning(missing);
+        return;
+      }
+
+      setMissingFields([]);
+
+      const payload = {
+        user_id: userId,
+        name: agentName.trim(),
+        system_prompt: rulesAndTone.trim(),
+        voice_id: selectedVoiceId,
+        data_collection_fields: parseDataCollectionFields(),
+      };
+
+      setIsCallingAgent(true);
+      try {
+        const response = await fetch(`${BACKEND_URL}/agents`, {
+          method: "POST",
+          headers: {
+            ...createUserHeader(userId),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(errorText || "Failed to save agent");
+        }
+
+        const data = await response.json();
+        const createdAgentId = data?.elevenlabs_agent_id || "";
+        if (createdAgentId) {
+          localStorage.setItem("ns_last_agent_id", createdAgentId);
+        }
+        setDbAgents((prev) => {
+          const next = [data as DbAgent, ...prev.filter((a) => a.id !== data.id)];
+          return next;
+        });
+        console.log("Agent saved successfully:", data);
+        alert("Agent saved successfully.");
+      } catch (error) {
+        console.error("Save failed:", error);
+        alert("Failed to save agent. Check required fields and backend logs.");
+      } finally {
+        setIsCallingAgent(false);
+      }
+    };
+
+    const handleCallAgent = () => {
+      setIsCallDropdownOpen((prev) => !prev);
+    };
+
+    const handleSelectAgentFromDropdown = (agent: DbAgent) => {
+      const selectedAgentId = agent.elevenlabs_agent_id || "";
+      if (!selectedAgentId) {
+        alert("Selected agent id is missing.");
+        return;
+      }
+      localStorage.setItem("ns_last_agent_id", selectedAgentId);
+      if (userId) {
+        sessionStorage.setItem("nanosoft_user_id", userId);
+      }
+      setIsCallDropdownOpen(false);
+      router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}`);
     };
 
     // LLM modal state
@@ -48,7 +178,9 @@ export default function Dashboard() {
     const searchRef = useRef<HTMLInputElement | null>(null);
     // Voice modal state
     const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
-    const [selectedVoice, setSelectedVoice] = useState('Eric - Smooth, Trustworthy');
+    const [voices, setVoices] = useState<VoiceOption[]>([]);
+    const [isVoicesLoading, setIsVoicesLoading] = useState(true);
+    const [selectedVoiceId, setSelectedVoiceId] = useState("");
     const [voiceTTSFamily, setVoiceTTSFamily] = useState('Flash');
     const [stability, setStability] = useState(0.5);
     const [speed, setSpeed] = useState(0.5);
@@ -57,6 +189,8 @@ export default function Dashboard() {
     // Theme (light/dark)
     const [theme, setTheme] = useState<'light'|'dark'>('light');
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+
+    const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
 
     // Central theme applier: updates localStorage, DOM classes and state immediately
     const applyTheme = (t: 'light'|'dark') => {
@@ -83,11 +217,118 @@ export default function Dashboard() {
       else applyTheme('light');
     }, []);
 
+    useEffect(() => {
+      let mounted = true;
+
+      fetch(`${BACKEND_URL}/`)
+        .then((response) => {
+          if (!mounted) return;
+          if (response.ok) {
+            console.log(`Backend connected: ${BACKEND_URL}`);
+          } else {
+            console.warn(`Backend returned an error: ${BACKEND_URL}`);
+          }
+        })
+        .catch(() => {
+          if (mounted) {
+            console.warn(`Backend connection failed: ${BACKEND_URL}`);
+          }
+        });
+
+      return () => {
+        mounted = false;
+      };
+    }, [BACKEND_URL]);
+
+    useEffect(() => {
+      if (!userId) {
+        console.warn('user_id is missing from the URL');
+        return;
+      }
+
+      let mounted = true;
+
+      fetch(`${BACKEND_URL}/users/${userId}`, {
+        headers: createUserHeader(userId),
+      })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error('Failed to load user');
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!mounted) return;
+          console.log(`User connected from backend: ${data.name || 'Unknown'} (${userId})`);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          console.warn(`User not found in backend for user_id: ${userId}`);
+        });
+
+      return () => {
+        mounted = false;
+      };
+    }, [BACKEND_URL, userId]);
+
     useEffect(()=>{
       if (isLLMModalOpen && showModelList && searchRef.current) {
         searchRef.current.focus();
       }
     },[isLLMModalOpen, showModelList]);
+
+    useEffect(() => {
+      const onMouseDown = (event: MouseEvent) => {
+        if (!callDropdownRef.current) return;
+        const target = event.target as Node;
+        if (!callDropdownRef.current.contains(target)) {
+          setIsCallDropdownOpen(false);
+        }
+      };
+
+      document.addEventListener("mousedown", onMouseDown);
+      return () => {
+        document.removeEventListener("mousedown", onMouseDown);
+      };
+    }, []);
+
+    useEffect(() => {
+      if (!userId) {
+        setDbAgents([]);
+        return;
+      }
+
+      let mounted = true;
+      setIsDbAgentsLoading(true);
+
+      fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+        headers: createUserHeader(userId),
+      })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error("Failed to load agents");
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!mounted) return;
+          const list = Array.isArray(data) ? (data as DbAgent[]) : [];
+          setDbAgents(list);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setDbAgents([]);
+          console.warn("Failed to fetch created agents from backend");
+        })
+        .finally(() => {
+          if (!mounted) return;
+          setIsDbAgentsLoading(false);
+        });
+
+      return () => {
+        mounted = false;
+      };
+    }, [BACKEND_URL, userId]);
 
     const modelGroups = [
       { group: 'Anthropic', models: [{ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', desc: 'High-quality assistant', latency: '~74 ~997ms', price: '$0.0225/min' }, { id:'claude-4.5', name:'Claude Sonnet 4.5', desc:'General purpose', latency:'~73 ~1.46s', price:'$0.0225/min' }] },
@@ -95,14 +336,43 @@ export default function Dashboard() {
       { group: 'OpenAI', models: [{ id: 'gpt-4o-mini', name: 'GPT-4o-mini', desc: 'Compact OpenAI model', latency:'~58 ~789ms', price:'$0.0011/min' }, { id:'gpt-3-5', name:'GPT-3.5 Turbo', desc:'Balanced', latency:'~52 ~3ms', price:'$0.0034/min' }] },
     ];
 
-    const staticVoices = [
-      { id: 'eric', name: 'Eric - Smooth, Trustworthy', meta: 'Primary' },
-      { id: 'maya', name: 'Maya - Warm, Friendly', meta: 'Secondary' },
-      { id: 'liam', name: 'Liam - Clear, Professional', meta: 'Secondary' },
-      { id: 'sophia', name: 'Sophia - Energetic, Bright', meta: 'Secondary' },
-    ];
+    const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
 
     const [view, setView] = useState<'dashboard'|'config'|'history'>('dashboard');
+
+    useEffect(() => {
+      let mounted = true;
+
+      fetch(`${BACKEND_URL}/voices`)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error("Failed to load voices");
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!mounted) return;
+          const list = Array.isArray(data?.voices) ? data.voices : [];
+          setVoices(list);
+          if (list.length > 0) {
+            setSelectedVoiceId((prev) => prev || list[0].voice_id);
+          }
+          console.log(`Voices loaded: ${list.length}`);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setVoices([]);
+          console.warn("Failed to fetch voices from backend");
+        })
+        .finally(() => {
+          if (!mounted) return;
+          setIsVoicesLoading(false);
+        });
+
+      return () => {
+        mounted = false;
+      };
+    }, [BACKEND_URL]);
 
   return (
     <>
@@ -221,15 +491,74 @@ export default function Dashboard() {
       <section className="NanoSoft-main">
         <header className="main-header">
           <div className="agent-name">Agent</div>
-          <div className="header-right">
-           <button className="call-Agent">Call Agent</button>
+          <div className="header-right" ref={callDropdownRef} style={{ position: 'relative' }}>
+           <button className="call-Agent" onClick={handleSaveAgent} disabled={isCallingAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
+            {isCallingAgent ? "Saving..." : "Save"}
+           </button>
+           <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
+            Call Agent
+           </button>
+
+           {isCallDropdownOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 8px)',
+                right: 0,
+                minWidth: 260,
+                maxHeight: 300,
+                overflowY: 'auto',
+                background: '#fff',
+                border: '1px solid #e5e7eb',
+                borderRadius: 8,
+                boxShadow: '0 12px 28px rgba(0,0,0,0.12)',
+                zIndex: 130,
+                padding: 8,
+              }}
+            >
+              {isDbAgentsLoading ? (
+                <div style={{ padding: '10px 12px', color: '#6b7280', fontSize: 13 }}>Loading agents...</div>
+              ) : dbAgents.length === 0 ? (
+                <div style={{ padding: '10px 12px', color: '#6b7280', fontSize: 13 }}>No agents found for this user.</div>
+              ) : (
+                dbAgents.map((agent) => (
+                  <button
+                    key={agent.id}
+                    onClick={() => handleSelectAgentFromDropdown(agent)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '10px 12px',
+                      border: 'none',
+                      borderRadius: 6,
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      marginBottom: 4,
+                    }}
+                  >
+                    {agent.name}
+                  </button>
+                ))
+              )}
+            </div>
+           )}
           </div>
         </header>
 
         {view === 'config' ? (
-        <div className="content-grid">
+        <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
           <div className="panel">
             <h3>Model & Behaviour</h3>
+            <div className="form-row" style={getFieldGlowStyle(["name"])}>
+              <label>Agent Name</label>
+              <input
+                type="text"
+                value={agentName}
+                onChange={(e) => setAgentName(e.target.value)}
+                placeholder="Enter agent name"
+              />
+            </div>
             <div className="form-row">
                   {/* Custom models group */}
                   {customModels.length > 0 && (
@@ -288,7 +617,7 @@ export default function Dashboard() {
 
           <div className="panel large">
             <h3>System Prompt</h3>
-            <div className="behaviour-box">
+            <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
               <p>
                 <strong>Rules and Tone</strong>
               </p>
@@ -298,6 +627,19 @@ export default function Dashboard() {
                 onChange={(e) => setRulesAndTone(e.target.value)}
               />
               <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+            </div>
+
+            <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
+              <p style={{ marginBottom: 8 }}>
+                <strong>Data Fields</strong>
+              </p>
+              <textarea
+                className="behaviour-textarea"
+                value={dataFieldsInput}
+                onChange={(e) => setDataFieldsInput(e.target.value)}
+                placeholder={"Enter the Fields"}
+              />
+              <div className="char-count">Enter one field per line</div>
             </div>
           </div>
           {/* LLM Selection Panel */}
@@ -319,16 +661,20 @@ export default function Dashboard() {
                 {/* Homepage: LLM inline settings removed (kept in modal only) */}
 
           {/* Voices / Expressive Mode Panel */}
-          <div className="panel">
+          <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
             <h3>Voices</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>Eric - Smooth, Trustworthy</div>
-                  <div style={{ fontSize: 12, color: "#6b7280" }}>Primary</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#6b7280" }}>
+                    {selectedVoice?.category || "Primary"}
+                  </div>
                 </div>
                 <div>
-                  <button className="contact-sales" onClick={() => { setSelectedVoice('Eric - Smooth, Trustworthy'); setIsVoiceModalOpen(true); }}>Select</button>
+                  <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(true); }}>Select</button>
                 </div>
               </div>
 
@@ -355,30 +701,32 @@ export default function Dashboard() {
 
             <div className="w-full px-6 mt-4">
               <div className="bg-white/5 border rounded-md p-4" style={{ borderColor: 'rgba(255,255,255,0.04)' }}>
-                <h3 className="font-display text-sm mb-2">Active Agents</h3>
+                <h3 className="font-display text-sm mb-2">Created Agents</h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr style={{ textAlign: 'left' }}>
                         <th className="py-2">Agent</th>
-                        <th className="py-2">Calls</th>
-                        <th className="py-2">Total Duration</th>
+                        <th className="py-2">Created</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {[
-                        { name: 'Alex Johnson', calls: 24, duration: 4520 },
-                        { name: 'Priya Sharma', calls: 18, duration: 3780 },
-                        { name: 'Miguel Torres', calls: 12, duration: 2410 },
-                        { name: 'Liu Wei', calls: 9, duration: 1825 },
-                        { name: 'Sara Müller', calls: 6, duration: 940 },
-                      ].map((a) => (
-                        <tr key={a.name}>
-                          <td className="py-2">{a.name}</td>
-                          <td className="py-2">{a.calls}</td>
-                          <td className="py-2">{formatDuration(a.duration)}</td>
+                      {isDbAgentsLoading ? (
+                        <tr>
+                          <td className="py-2" colSpan={2}>Loading agents...</td>
                         </tr>
-                      ))}
+                      ) : dbAgents.length === 0 ? (
+                        <tr>
+                          <td className="py-2" colSpan={2}>No agents created yet.</td>
+                        </tr>
+                      ) : (
+                        dbAgents.map((a) => (
+                          <tr key={a.id}>
+                            <td className="py-2">{a.name}</td>
+                            <td className="py-2">{new Date(a.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -512,16 +860,16 @@ export default function Dashboard() {
         <div style={{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.35)',zIndex:70}}>
           <div className="panel" style={{width:520,borderRadius:10,padding:18}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
-              <h4 style={{margin:0}}>{selectedVoice}</h4>
+              <h4 style={{margin:0}}>{selectedVoice?.name || "Voice"}</h4>
               <button onClick={() => setIsVoiceModalOpen(false)} style={{border:'none',background:'transparent',fontSize:18}}>✕</button>
             </div>
 
             <div style={{marginTop:8}}>
               <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Voice</div>
               <div style={{marginBottom:12}}>
-                <select value={selectedVoice} onChange={(e)=>setSelectedVoice(e.target.value)} style={{width:'100%',padding:12,borderRadius:8,border:'1px solid #eef2f5'}}>
-                  {staticVoices.map(v => (
-                    <option key={v.id} value={v.name}>{v.name} {v.meta?` - ${v.meta}`:''}</option>
+                <select value={selectedVoiceId} onChange={(e)=>setSelectedVoiceId(e.target.value)} style={{width:'100%',padding:12,borderRadius:8,border:'1px solid #eef2f5'}}>
+                  {voices.map((v) => (
+                    <option key={v.voice_id} value={v.voice_id}>{v.name}</option>
                   ))}
                 </select>
               </div>
@@ -553,12 +901,20 @@ export default function Dashboard() {
 
               <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
                 <button className="settings" onClick={()=>setIsVoiceModalOpen(false)}>Cancel</button>
-                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); console.log('Voice settings saved', {selectedVoice, voiceTTSFamily, stability, speed, similarity}); }}>Save</button>
+                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); console.log('Voice settings saved', {selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity}); }}>Save</button>
               </div>
             </div>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+export default function Dashboard() {
+  return (
+    <Suspense fallback={<div className="min-h-screen" />}>
+      <DashboardContent />
+    </Suspense>
   );
 }

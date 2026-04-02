@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createUserHeader } from "../api/users";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -30,165 +31,113 @@ interface Agent {
   sessions: SessionEntry[];
 }
 
+interface BackendAgent {
+  id: string;
+  user_id: string;
+  elevenlabs_agent_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface BackendConversation {
+  id: string;
+  user_id: string;
+  agent_id: string;
+  elevenlabs_conversation_id: string;
+  duration_seconds: number;
+  started_at?: string | null;
+  ended_at?: string | null;
+  status: string;
+  transcript: Array<Record<string, unknown>>;
+  summary?: string | null;
+  created_at: string;
+}
+
 // ─── Sample Data ──────────────────────────────────────────────────────────────
 
-const AGENTS: Agent[] = [
-  {
-    id: "support",
-    name: "Support Agent",
-    label: "SA",
-    avatarColor: "#E6F1FB",
-    avatarTextColor: "#185FA5",
-    sessions: [
-      {
-        id: "s1-a1",
-        sessionRef: "Session #1042",
-        time: "Today, 9:14 AM",
-        status: "completed",
-        duration: "2m 34s",
-        tokens: 312,
-        turns: [
-          { role: "user",  text: "Hi, I need to reset my account password.",                                    timestamp: "9:14:02 AM" },
-          { role: "agent", text: "Sure! Let me verify your identity first. Can you confirm your email address?", timestamp: "9:14:05 AM" },
-          { role: "agent", text: "Identity confirmed. A password reset link has been sent to your inbox.",        timestamp: "9:14:22 AM" },
-          { role: "user",  text: "Got it, thanks!",                                                              timestamp: "9:16:36 AM" },
-        ],
-      },
-      {
-        id: "s2-a1",
-        sessionRef: "Session #1043",
-        time: "Yesterday, 3:40 PM",
-        status: "completed",
-        duration: "3m 10s",
-        tokens: 390,
-        turns: [
-          { role: "user",  text: "My subscription renewal failed yesterday.",                            timestamp: "3:40:05 PM" },
-          { role: "agent", text: "I can see the renewal attempt failed due to an expired card on file.", timestamp: "3:40:12 PM" },
-          { role: "user",  text: "How do I update my payment method?",                                   timestamp: "3:41:00 PM" },
-          { role: "agent", text: "Go to Settings → Billing → Update Payment Method and add a new card.", timestamp: "3:41:10 PM" },
-          { role: "user",  text: "Done! It worked now.",                                                 timestamp: "3:43:15 PM" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "booking",
-    name: "Booking Agent",
-    label: "BA",
-    avatarColor: "#E1F5EE",
-    avatarTextColor: "#0F6E56",
-    sessions: [
-      {
-        id: "s1-a2",
-        sessionRef: "Session #1042",
-        time: "Today, 10:02 AM",
-        status: "escalated",
-        duration: "5m 11s",
-        tokens: 489,
-        turns: [
-          { role: "user",  text: "I want to change my flight booking to next Tuesday.",                                   timestamp: "10:02:10 AM" },
-          { role: "agent", text: "Your fare class doesn't allow free date changes. A $120 fee applies. Shall I proceed?", timestamp: "10:02:18 AM" },
-          { role: "user",  text: "That's too much. I want to speak to a human agent.",                                    timestamp: "10:05:30 AM" },
-          { role: "agent", text: "Understood. Escalating you to a human agent now.",                                      timestamp: "10:07:21 AM" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "billing",
-    name: "Billing Agent",
-    label: "BL",
-    avatarColor: "#FCEBEB",
-    avatarTextColor: "#A32D2D",
-    sessions: [
-      {
-        id: "s1-a3",
-        sessionRef: "Session #1042",
-        time: "Today, 11:47 AM",
-        status: "failed",
-        duration: "0m 52s",
-        tokens: 141,
-        turns: [
-          { role: "user",  text: "Show me my last 3 invoices please.",                                                                       timestamp: "11:47:00 AM" },
-          { role: "error", text: "503 Service Unavailable — billing API timed out after 30s",                                                timestamp: "11:47:33 AM" },
-          { role: "agent", text: "I'm unable to retrieve your invoices right now due to a service issue. Please try again in a few minutes.", timestamp: "11:47:52 AM" },
-        ],
-      },
-      {
-        id: "s2-a3",
-        sessionRef: "Session #1043",
-        time: "Yesterday, 3:51 PM",
-        status: "completed",
-        duration: "1m 48s",
-        tokens: 210,
-        turns: [
-          { role: "user",  text: "I need a receipt for my last payment.",                                  timestamp: "3:51:00 PM" },
-          { role: "agent", text: "Your receipt for $99.00 on March 28 has been sent to your email.",       timestamp: "3:51:10 PM" },
-          { role: "user",  text: "Thanks!",                                                                timestamp: "3:52:48 PM" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "analytics",
-    name: "Analytics Agent",
-    label: "AA",
-    avatarColor: "#F3EFFE",
-    avatarTextColor: "#534AB7",
-    sessions: [
-      {
-        id: "s1-a4",
-        sessionRef: "Session #1042",
-        time: "Today, 12:01 PM",
-        status: "completed",
-        duration: "1m 20s",
-        tokens: 275,
-        turns: [
-          { role: "user",  text: "Can you pull last week's sales summary?",                          timestamp: "12:01:00 PM" },
-          { role: "agent", text: "Sure! Fetching the sales data for last week.",                     timestamp: "12:01:03 PM" },
-          { role: "agent", text: "Total revenue: $48,200 across 312 orders. Growth is up 14% WoW.", timestamp: "12:01:18 PM" },
-          { role: "user",  text: "Great, thanks!",                                                  timestamp: "12:02:20 PM" },
-        ],
-      },
-      {
-        id: "s2-a4",
-        sessionRef: "Session #1043",
-        time: "Yesterday, 3:53 PM",
-        status: "failed",
-        duration: "0m 38s",
-        tokens: 88,
-        turns: [
-          { role: "user",  text: "Show me a breakdown of traffic sources this month.",                          timestamp: "3:53:10 PM" },
-          { role: "error", text: "Analytics service unavailable — data pipeline timeout",                       timestamp: "3:53:48 PM" },
-          { role: "agent", text: "I'm sorry, the analytics service is temporarily down. Please retry shortly.", timestamp: "3:53:50 PM" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "onboarding",
-    name: "Onboarding Agent",
-    label: "OA",
-    avatarColor: "#FAEEDA",
-    avatarTextColor: "#854F0B",
-    sessions: [
-      {
-        id: "s2-a5",
-        sessionRef: "Session #1043",
-        time: "Yesterday, 3:44 PM",
-        status: "active",
-        duration: "7m 05s",
-        tokens: 620,
-        turns: [
-          { role: "user",  text: "I just signed up. Where do I start?",                                            timestamp: "3:44:00 PM" },
-          { role: "agent", text: "Welcome! I'll walk you through the setup. First, let's configure your workspace.", timestamp: "3:44:08 PM" },
-          { role: "user",  text: "Okay, I've set the workspace name.",                                             timestamp: "3:45:30 PM" },
-          { role: "agent", text: "Perfect. Next, invite your team members from the Members tab.",                  timestamp: "3:45:40 PM" },
-        ],
-      },
-    ],
-  },
+const AGENTS: Agent[] = [];
+
+const AVATAR_COLORS = [
+  { bg: "#E6F1FB", fg: "#185FA5" },
+  { bg: "#E1F5EE", fg: "#0F6E56" },
+  { bg: "#FCEBEB", fg: "#A32D2D" },
+  { bg: "#F3EFFE", fg: "#534AB7" },
+  { bg: "#FAEEDA", fg: "#854F0B" },
 ];
+
+function initials(name: string): string {
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || "")
+    .join("") || "AG";
+}
+
+function formatSessionTime(value?: string | null): string {
+  if (!value) return "Unknown time";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString();
+}
+
+function formatDurationShort(seconds?: number): string {
+  const total = Math.max(0, Number(seconds || 0));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}m ${s}s`;
+}
+
+function normalizeStatus(status: string): SessionStatus {
+  const s = String(status || "").toLowerCase();
+  if (s === "completed") return "completed";
+  if (s === "failed") return "failed";
+  if (s === "escalated") return "escalated";
+  if (s === "active" || s === "in-progress") return "active";
+  return "completed";
+}
+
+function mapTurns(transcript: Array<Record<string, unknown>>): Turn[] {
+  return (Array.isArray(transcript) ? transcript : []).map((t, idx) => {
+    const rawRole = String((t.role as string) || "agent").toLowerCase();
+    const role: TurnRole = rawRole.includes("user")
+      ? "user"
+      : rawRole.includes("error")
+        ? "error"
+        : "agent";
+
+    const message =
+      typeof t.message === "string"
+        ? t.message
+        : typeof t.text === "string"
+          ? t.text
+          : "";
+
+    const timestamp =
+      typeof t.timestamp === "string"
+        ? t.timestamp
+        : typeof t.time === "string"
+          ? t.time
+          : `Turn ${idx + 1}`;
+
+    return {
+      role,
+      text: message || "(empty)",
+      timestamp,
+    };
+  });
+}
+
+function estimateTokens(turns: Turn[]): number {
+  const words = turns
+    .map((t) => t.text)
+    .join(" ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return words;
+}
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -633,16 +582,144 @@ function AgentCard({
 
 export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) {
   const [selected, setSelected] = useState<{ agent: Agent; session: SessionEntry } | null>(null);
+  const [fetchedAgents, setFetchedAgents] = useState<Agent[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  const userIdForHistory = useMemo(
+    () =>
+      (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
+      (typeof window !== "undefined" ? new URL(window.location.href).searchParams.get("user_id") : "") ||
+      "",
+    []
+  );
+
+  useEffect(() => {
+    if (agents.length > 0) return;
+    if (!userIdForHistory) return;
+
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setIsLoading(true);
+        setLoadError("");
+      }
+    });
+
+    Promise.all([
+      fetch(`${backendUrl}/agents?user_id=${encodeURIComponent(userIdForHistory)}`, {
+        headers: createUserHeader(userIdForHistory),
+      }),
+      fetch(`${backendUrl}/conversations?user_id=${encodeURIComponent(userIdForHistory)}`, {
+        headers: createUserHeader(userIdForHistory),
+      }),
+    ])
+      .then(async ([agentsRes, conversationsRes]) => {
+        if (!agentsRes.ok) {
+          throw new Error(`Failed to load agents: ${await agentsRes.text()}`);
+        }
+        if (!conversationsRes.ok) {
+          throw new Error(`Failed to load conversations: ${await conversationsRes.text()}`);
+        }
+
+        const backendAgents = (await agentsRes.json()) as BackendAgent[];
+        const backendConversations = (await conversationsRes.json()) as BackendConversation[];
+
+        const byAgent = new Map<string, BackendConversation[]>();
+        for (const conv of backendConversations) {
+          const list = byAgent.get(conv.agent_id) || [];
+          list.push(conv);
+          byAgent.set(conv.agent_id, list);
+        }
+
+        const mapped: Agent[] = backendAgents.map((a, idx) => {
+          const palette = AVATAR_COLORS[idx % AVATAR_COLORS.length];
+          const conversations = (byAgent.get(a.id) || [])
+            .sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime())
+            .map((c) => {
+              const turns = mapTurns(Array.isArray(c.transcript) ? c.transcript : []);
+              return {
+                id: c.id,
+                sessionRef: `Session #${c.elevenlabs_conversation_id.slice(-6).toUpperCase()}`,
+                time: formatSessionTime(c.created_at),
+                status: normalizeStatus(c.status),
+                duration: formatDurationShort(c.duration_seconds),
+                tokens: estimateTokens(turns),
+                turns:
+                  turns.length > 0
+                    ? turns
+                    : [
+                        {
+                          role: "agent",
+                          text: "No transcript available.",
+                          timestamp: formatSessionTime(c.created_at),
+                        },
+                      ],
+              } as SessionEntry;
+            });
+
+          return {
+            id: a.id,
+            name: a.name,
+            label: initials(a.name),
+            avatarColor: palette.bg,
+            avatarTextColor: palette.fg,
+            sessions: conversations,
+          };
+        });
+
+        if (!cancelled) {
+          setFetchedAgents(mapped);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(err instanceof Error ? err.message : "Failed to load history.");
+        setFetchedAgents([]);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [agents, userIdForHistory]);
+
+  const displayAgents = useMemo(
+    () => (agents.length > 0 ? agents : fetchedAgents),
+    [agents, fetchedAgents]
+  );
 
   return (
     <div style={{ padding: "16px 0", display: "flex", flexDirection: "column", gap: 8, fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      {/* Section label */}
       <div style={{ fontSize: 11, fontWeight: 600, color: "#b4b2a9", letterSpacing: "0.07em", textTransform: "uppercase", paddingBottom: 6 }}>
-        Agent history — {agents.length} agent{agents.length !== 1 ? "s" : ""}
+        Agent history — {displayAgents.length} agent{displayAgents.length !== 1 ? "s" : ""}
       </div>
 
-      {/* Agent cards */}
-      {agents.map((agent) => (
+      {isLoading && (
+        <div style={{ fontSize: 12, color: "#888780", padding: "8px 4px" }}>
+          Loading history...
+        </div>
+      )}
+
+      {!isLoading && !userIdForHistory && (
+        <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 4px" }}>
+          Missing user id.
+        </div>
+      )}
+
+      {!isLoading && !!userIdForHistory && loadError && (
+        <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 4px" }}>
+          {loadError}
+        </div>
+      )}
+
+      {displayAgents.map((agent) => (
         <AgentCard
           key={agent.id}
           agent={agent}
@@ -650,7 +727,12 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
         />
       ))}
 
-      {/* History modal */}
+      {!isLoading && !loadError && displayAgents.length === 0 && (
+        <div style={{ fontSize: 12, color: "#888780", padding: "8px 4px" }}>
+          No conversation history found.
+        </div>
+      )}
+
       {selected && (
         <HistoryModal
           agent={selected.agent}

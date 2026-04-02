@@ -24,15 +24,41 @@ interface AgentInfo {
   description?: string;
 }
 
+interface BackendAgent {
+  id: string;
+  user_id: string;
+  elevenlabs_agent_id: string;
+  name: string;
+}
+
+interface ConversationSession {
+  endSession: () => Promise<void>;
+}
+
+interface SaveLogResult {
+  success?: boolean;
+  message?: string;
+  transcriptFile?: string;
+  dataFile?: string;
+}
+
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60).toString().padStart(2, "0");
   const s = (seconds % 60).toString().padStart(2, "0");
   return `${m}:${s}`;
 }
 
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const agentId = searchParams.get("agent_id") || "";
+  const userId =
+    (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
+    searchParams.get("user_id") ||
+    "";
 
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
@@ -45,11 +71,12 @@ function HomeContent() {
   const [conversationId, setConversationId] = useState("");
 
   // ✅ FIX: Added conversationIdRef to avoid stale closure bug
-  const conversationRef = useRef<any>(null);
+  const conversationRef = useRef<ConversationSession | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const conversationIdRef = useRef("");
 
   const API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY || "";
+  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 
   // Fetch agent info on load
   useEffect(() => {
@@ -57,28 +84,66 @@ function HomeContent() {
       setAgentError("No agent_id in URL. Use ?agent_id=YOUR_AGENT_ID");
       return;
     }
-    if (!API_KEY) {
-      setAgentError("Missing NEXT_PUBLIC_ELEVENLABS_API_KEY in .env");
-      return;
-    }
 
+    let mounted = true;
     setAgentLoading(true);
-    fetch(`https://api.elevenlabs.io/v1/convai/agents/${agentId}`, {
-      headers: { "xi-api-key": API_KEY },
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        setAgentInfo({
-          name: data.name || "VOICE AGENT",
-          description: data.conversation_config?.agent?.prompt?.prompt?.slice(0, 80) || "",
-        });
-        setAgentLoading(false);
-      })
-      .catch(() => {
-        setAgentError("Failed to load agent. Check your agent_id and API key.");
-        setAgentLoading(false);
+
+    (async () => {
+      let dbAgentName = "";
+      let remoteAgentName = "";
+      let remoteDescription = "";
+
+      // 1) Resolve display name from database first.
+      if (userId) {
+        try {
+          const agentsRes = await fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+            headers: {
+              "Content-Type": "application/json",
+              "user-id": userId,
+            },
+          });
+
+          if (agentsRes.ok) {
+            const agents = (await agentsRes.json()) as BackendAgent[];
+            const matched = Array.isArray(agents)
+              ? agents.find((a) => a?.elevenlabs_agent_id === agentId)
+              : null;
+            dbAgentName = matched?.name || "";
+          }
+        } catch {
+          // Non-blocking: fallback to ElevenLabs name below.
+        }
+      }
+
+      // 2) Fetch ElevenLabs for description and fallback name.
+      if (API_KEY) {
+        try {
+          const remoteRes = await fetch(`https://api.elevenlabs.io/v1/convai/agents/${agentId}`, {
+            headers: { "xi-api-key": API_KEY },
+          });
+          const data = await remoteRes.json();
+          remoteAgentName = data?.name || "";
+          remoteDescription = data?.conversation_config?.agent?.prompt?.prompt?.slice(0, 80) || "";
+        } catch {
+          setAgentError("Failed to load agent details from ElevenLabs.");
+        }
+      } else {
+        setAgentError("Missing NEXT_PUBLIC_ELEVENLABS_API_KEY in .env");
+      }
+
+      if (!mounted) return;
+
+      setAgentInfo({
+        name: dbAgentName || remoteAgentName || "VOICE AGENT",
+        description: remoteDescription,
       });
-  }, [agentId, API_KEY]);
+      setAgentLoading(false);
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [agentId, API_KEY, BACKEND_URL, userId]);
 
   // Duration timer
   useEffect(() => {
@@ -92,71 +157,54 @@ function HomeContent() {
     };
   }, [status]);
 
-  // ✅ FIX: Save log to /logs folder on server instead of browser download
+  // Save by conversation id via backend route. Avoid direct frontend fetch to ElevenLabs transcript API.
   const downloadAllHistory = useCallback(async () => {
-  try {
-    const convId = conversationIdRef.current;
-    if (!convId) return;
+    try {
+      const convId = conversationIdRef.current;
+      if (!convId) return "skipped" as const;
 
-    // Poll until transcript is ready (max 10 attempts, 3 sec apart)
-    let transcriptData: any[] | null = null;
-    let fullData: any = null;
+      const saveRes = await fetch("/api/save-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId,
+          agentId,
+          conversationId: convId,
+          transcript: "",
+          collectedData: "",
+        }),
+      });
 
-    for (let i = 0; i < 10; i++) {
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      const errorText = saveRes.ok ? "" : await saveRes.text();
 
-      const res = await fetch(
-        `https://api.elevenlabs.io/v1/convai/conversations/${convId}`,
-        { headers: { "xi-api-key": API_KEY } }
-      );
-      const data = await res.json();
+      if (!saveRes.ok) {
+        let parsed: SaveLogResult = {};
+        try {
+          parsed = JSON.parse(errorText) as SaveLogResult;
+        } catch {
+          parsed = { message: errorText };
+        }
 
-      if (data.status !== "in-progress" && data.transcript?.length > 0) {
-        transcriptData = data.transcript;
-        fullData = data;
-        break;
+        const message = parsed.message || errorText;
+        const hasSavedFiles = Boolean(parsed.transcriptFile || parsed.dataFile);
+        const dbOnlyFailure = message.toLowerCase().includes("failed to save conversation in db");
+
+        if (dbOnlyFailure && hasSavedFiles) {
+          console.warn("Conversation files were saved, but DB persistence failed:", message);
+          return "partial" as const;
+        }
+
+        console.warn("Failed to save conversation:", message);
+        return "failed" as const;
       }
-    } // ← this closing brace was missing!
 
-    if (!transcriptData || !fullData) {
-      console.warn("Transcript not available after polling.");
-      return;
+      console.log(`Conversation saved - User: ${userId}, Agent: ${agentId}, Conversation: ${convId}`);
+      return "saved" as const;
+    } catch (e) {
+      console.warn("Failed to save conversation:", e);
+      return "failed" as const;
     }
-
-    // Format into clean readable transcript
-    const cleanTranscript = transcriptData
-      .map((line: any) => {
-        const role = line.role === "agent" ? "Agent" : "User";
-        return `${role}: ${line.message}`;
-      })
-      .join("\n");
-
-    // Extract data collection fields
-    const dataCollection = fullData.analysis?.data_collection_results || {};
-    const collectedFields = Object.entries(dataCollection)
-  .map(([key, val]: [string, any]) => {
-    const label = key.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase());
-    return `${label.padEnd(15)}: ${val?.value || "Not provided"}`;
-  })
-  .join("\n");
-
-    // Save both logs separately
-    await fetch("/api/save-log", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        agentId,
-        conversationId: convId,
-        transcript: cleanTranscript,
-        collectedData: collectedFields,
-      }),
-    });
-
-    console.log("Transcript and collected data saved to /logs folder");
-  } catch (e) {
-    console.error("Failed to save transcript:", e);
-  }
-}, [API_KEY, agentId]); // ← deps array was already correct
+  }, [agentId, userId]);
 
 
   const startCall = useCallback(async () => {
@@ -187,7 +235,21 @@ function HomeContent() {
           setStatus("ended");
           setStatusText("SESSION ENDED");
           if (timerRef.current) clearInterval(timerRef.current);
-          await downloadAllHistory(); // ← replaces: await downloadLog(cId)
+          let saveState = await downloadAllHistory(); // ← replaces: await downloadLog(cId)
+
+          // ElevenLabs conversation data may not be ready immediately after disconnect.
+          // Retry a couple of times before declaring the save failed.
+          if (saveState === "failed") {
+            for (let attempt = 2; attempt <= 3 && saveState === "failed"; attempt++) {
+              setStatusText(`RETRYING SAVE ${attempt}/3`);
+              await wait(1200);
+              saveState = await downloadAllHistory();
+            }
+          }
+
+          if (saveState === "saved") setStatusText("LOG SAVED");
+          else if (saveState === "partial") setStatusText("FILES SAVED");
+          else if (saveState === "failed") setStatusText("SAVE FAILED");
         },
 
         onError: (err) => {
@@ -207,10 +269,11 @@ function HomeContent() {
       });
 
       conversationRef.current = conversation;
-    } catch (e: any) {
+    } catch (e: unknown) {
+      const error = e instanceof Error ? e : new Error(String(e));
       console.error("Start call error:", e);
       setStatus("error");
-      setStatusText(e?.message?.includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
+      setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
   }, [agentId, API_KEY, downloadAllHistory]);
 
@@ -244,7 +307,7 @@ function HomeContent() {
   };
 
   return (
-    <main className="min-h-screen flex flex-col overflow-hidden" style={{ background: "var(--dark-900)" }}>
+    <main className="min-h-screen flex flex-col overflow-hidden" style={{ background: "#0a0a0a", color: "#ededed" }}>
       {/* Header */}
       <header className="flex items-center justify-between px-6 py-3 border-b" style={{ borderColor: "rgba(0,245,255,0.1)" }}>
         <div className="flex items-center gap-3">
@@ -331,7 +394,7 @@ function HomeContent() {
           {/* Status label */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <div className="text-center mt-32">
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="sync">
                 {isAgentSpeaking && (
                   <motion.p key="agent" initial={{ opacity: 0 }} animate={{ opacity: [1, 0.4, 1] }} exit={{ opacity: 0 }}
                     transition={{ duration: 1.2, repeat: Infinity }} className="text-xs font-mono tracking-widest neon-purple">
@@ -358,7 +421,7 @@ function HomeContent() {
 
         {/* Controls */}
         <div className="flex flex-col items-center gap-4 w-full max-w-xs">
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="sync">
 
             {/* IDLE — TAP TO CALL */}
             {status === "idle" && !agentError && (
@@ -470,7 +533,7 @@ function HomeContent() {
 export default function Home() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--dark-900)" }}>
+      <div className="min-h-screen flex items-center justify-center" style={{ background: "#0a0a0a", color: "#ededed" }}>
         <div className="text-xs font-mono tracking-widest animate-pulse neon-cyan">INITIALIZING...</div>
       </div>
     }>
