@@ -3,7 +3,6 @@ on:
   pull_request:
     branches:
       - Testing
-      - Production
 jobs:
   #frontend
     frontend:
