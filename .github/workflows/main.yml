@@ -6,7 +6,6 @@ on:
       - Testing
 
 jobs:
-  # FRONTEND TEST JOB
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -29,7 +28,6 @@ jobs:
         run: |
           node frontend/App.test.js
 
-  # BACKEND TEST JOB
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -51,4 +49,24 @@ jobs:
       - name: Run backend tests (pytest)
         run: |
           cd backend
-          pytest 
+          pytest
+
+  # --- DEPLOYMENT JOB ---
+  deploy_backend:
+    needs: backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.REMOTE_HOST }}
+          username: ${{ secrets.REMOTE_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd ~/NANOSOFT_VOICEAGENT
+            git pull origin Testing
+            sudo cp backend/deploy/nanosoft-backend.service /etc/systemd/system/
+            sudo systemctl daemon-reload
+            sudo systemctl enable nanosoft-backend.service
+            sudo systemctl restart nanosoft-backend.service
+            sudo systemctl status nanosoft-backend.service --no-pager
