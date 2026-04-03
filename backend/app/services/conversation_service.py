@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 from datetime import datetime
 from uuid import UUID
+from fastapi import HTTPException
 from models.conversation import Conversation
 from models.data_collection_result import DataCollectionResult
 from services.elevenlabs import fetch_conversation
@@ -18,12 +19,24 @@ async def save_conversation_to_db(
 
     logger.info(f"Saving conversation | user_id={user_id} | agent_id={agent_id} | elevenlabs_conversation_id={elevenlabs_conversation_id}")
 
-    # Fetch full conversation data from ElevenLabs
-    data = await fetch_conversation(elevenlabs_conversation_id)
+    # Fetch full conversation data from ElevenLabs.
+    # If ElevenLabs is temporarily unavailable, save a minimal record instead of failing.
+    try:
+        data = await fetch_conversation(elevenlabs_conversation_id)
+    except HTTPException as exc:
+        logger.warning(
+            f"ElevenLabs conversation fetch failed, saving fallback row | elevenlabs_conversation_id={elevenlabs_conversation_id} | status={exc.status_code} | detail={exc.detail}"
+        )
+        data = {}
+    except Exception as exc:
+        logger.warning(
+            f"Unexpected fetch error, saving fallback row | elevenlabs_conversation_id={elevenlabs_conversation_id} | error={exc}"
+        )
+        data = {}
 
-    transcript = data.get("transcript", [])
-    metadata = data.get("metadata", {})
-    analysis = data.get("analysis", {})
+    transcript = data.get("transcript") or []
+    metadata = data.get("metadata") or {}
+    analysis = data.get("analysis") or {}
     data_collection = analysis.get("data_collection_results", {})
     summary = analysis.get("transcript_summary", None)
 
