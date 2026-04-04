@@ -54,6 +54,15 @@ interface BackendConversation {
   created_at: string;
 }
 
+interface DataCollectionItem {
+  field_name: string;
+  field_value: string | null;
+}
+
+interface BackendConversationDetail extends BackendConversation {
+  data_collection?: DataCollectionItem[];
+}
+
 // ─── Sample Data ──────────────────────────────────────────────────────────────
 
 const AGENTS: Agent[] = [];
@@ -239,13 +248,62 @@ function TurnItem({ turn, isLast }: { turn: Turn; isLast: boolean }) {
 function HistoryModal({
   agent,
   session,
+  userId,
   onClose,
 }: {
   agent: Agent;
   session: SessionEntry;
+  userId: string;
   onClose: () => void;
 }) {
   const status = STATUS_CONFIG[session.status];
+  const [activeTab, setActiveTab] = useState<"transcripts" | "data" | "More">("transcripts");
+  const [dataCollection, setDataCollection] = useState<DataCollectionItem[]>([]);
+  const [isDataLoading, setIsDataLoading] = useState(false);
+  const [dataError, setDataError] = useState("");
+
+  useEffect(() => {
+    if (!userId || !session.id) {
+      return;
+    }
+
+    let cancelled = false;
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setIsDataLoading(true);
+        setDataError("");
+      }
+    });
+
+    fetch(`${backendUrl}/conversations/${encodeURIComponent(session.id)}?user_id=${encodeURIComponent(userId)}`, {
+      headers: createUserHeader(userId),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(await res.text());
+        }
+        const detail = (await res.json()) as BackendConversationDetail;
+        if (!cancelled) {
+          setDataCollection(Array.isArray(detail.data_collection) ? detail.data_collection : []);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setDataError(err instanceof Error ? err.message : "Failed to load collected data.");
+        setDataCollection([]);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsDataLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session.id, userId]);
 
   return (
     <div
@@ -310,32 +368,121 @@ function HistoryModal({
           </button>
         </div>
 
-        {/* Scrollable turns */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 8px" }}>
-          {session.turns.map((turn, i) => (
-            <TurnItem key={i} turn={turn} isLast={i === session.turns.length - 1} />
-          ))}
+        {/* Tabs */}
+        <div style={{ display: "flex", gap: 8, padding: "10px 16px 8px", borderBottom: "0.5px solid #ede9e2", flexShrink: 0 }}>
+          {[
+            { key: "transcripts", label: "Transcripts" },
+            { key: "data", label: "Data Collected" },
+            { key: "More", label: "More" },
+          ].map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key as "transcripts" | "data" | "More")}
+                style={{
+                  border: "0.5px solid #dedad2",
+                  background: isActive ? "#f0ece4" : "#ffffff",
+                  color: isActive ? "#2c2c2a" : "#888780",
+                  borderRadius: 999,
+                  padding: "5px 10px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Stats footer */}
-        <div style={{ display: "flex", borderTop: "0.5px solid #ede9e2", flexShrink: 0 }}>
-          {[
-            { value: session.turns.length, label: "Turns"    },
-            { value: session.tokens,       label: "Tokens"   },
-            { value: session.duration,     label: "Duration" },
-          ].map((s, i, arr) => (
-            <div
-              key={s.label}
-              style={{
-                flex: 1, textAlign: "center" as const, padding: "10px 4px",
-                borderRight: i < arr.length - 1 ? "0.5px solid #ede9e2" : "none",
-              }}
-            >
-              <div style={{ fontSize: 14, fontWeight: 600, color: "#1a1a18" }}>{s.value}</div>
-              <div style={{ fontSize: 10, color: "#b4b2a9", marginTop: 2 }}>{s.label}</div>
+        {/* Tab content */}
+        <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 10px" }}>
+          {activeTab === "transcripts" && (
+            <>
+              {session.turns.map((turn, i) => (
+                <TurnItem key={i} turn={turn} isLast={i === session.turns.length - 1} />
+              ))}
+            </>
+          )}
+
+          {activeTab === "data" && (
+            <div style={{ paddingTop: 8 }}>
+              {isDataLoading && (
+                <div style={{ fontSize: 12, color: "#888780", padding: "8px 0" }}>
+                  Loading collected data...
+                </div>
+              )}
+
+              {!isDataLoading && !!dataError && (
+                <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 0" }}>
+                  {dataError}
+                </div>
+              )}
+
+              {!isDataLoading && !dataError && dataCollection.length === 0 && (
+                <div style={{ fontSize: 12, color: "#888780", padding: "8px 0" }}>
+                  No data collected for this session.
+                </div>
+              )}
+
+              {!isDataLoading && !dataError && dataCollection.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {dataCollection.map((item, idx) => (
+                    <div
+                      key={`${item.field_name}-${idx}`}
+                      style={{
+                        border: "0.5px solid #ede9e2",
+                        borderRadius: 8,
+                        padding: "9px 10px",
+                        background: "#faf9f7",
+                      }}
+                    >
+                      <div style={{ fontSize: 10, color: "#b4b2a9", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 3 }}>
+                        {item.field_name}
+                      </div>
+                      <div style={{ fontSize: 12, color: "#2c2c2a" }}>
+                        {item.field_value && String(item.field_value).trim() ? item.field_value : "(empty)"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
+          )}
+
+          {activeTab === "More" && (
+            <div style={{ paddingTop: 8, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              {[
+                { label: "Duration", value: session.duration },
+                { label: "Tokens", value: String(session.tokens) },
+                { label: "Turns", value: String(session.turns.length) },
+                { label: "Status", value: status.label },
+                { label: "Session", value: session.sessionRef },
+                { label: "Time", value: session.time },
+              ].map((metric) => (
+                <div
+                  key={metric.label}
+                  style={{
+                    border: "0.5px solid #ede9e2",
+                    borderRadius: 8,
+                    padding: "9px 10px",
+                    background: "#faf9f7",
+                  }}
+                >
+                  <div style={{ fontSize: 10, color: "#b4b2a9", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>
+                    {metric.label}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#2c2c2a", fontWeight: 600 }}>
+                    {metric.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
+
       </div>
     </div>
   );
@@ -488,24 +635,26 @@ function AgentCard({
           {completedCount}/{agent.sessions.length} done
         </span>
 
-        {/* 3-dots button */}
-        <button
-          onClick={handleDotsClick}
-          onMouseEnter={(e) => (e.currentTarget.style.background = "#eae8e2")}
-          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-          style={{
-            width: 26, height: 26, borderRadius: 6,
-            border: "none", background: "transparent",
-            color: "#b4b2a9",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            cursor: "pointer", flexShrink: 0,
-            transition: "background 0.1s",
-            padding: 0,
-          }}
-          title="More options"
-        >
-          <DotsIcon />
-        </button>
+        {/* 3-dots button - only show when agent is expanded */}
+        {open && (
+          <button
+            onClick={handleDotsClick}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "#eae8e2")}
+            onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            style={{
+              width: 26, height: 26, borderRadius: 6,
+              border: "none", background: "transparent",
+              color: "#b4b2a9",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer", flexShrink: 0,
+              transition: "background 0.1s",
+              padding: 0,
+            }}
+            title="More options"
+          >
+            <DotsIcon />
+          </button>
+        )}
 
         <ChevronDownIcon open={open} />
       </div>
@@ -735,8 +884,10 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
 
       {selected && (
         <HistoryModal
+          key={selected.session.id}
           agent={selected.agent}
           session={selected.session}
+          userId={userIdForHistory}
           onClose={() => setSelected(null)}
         />
       )}

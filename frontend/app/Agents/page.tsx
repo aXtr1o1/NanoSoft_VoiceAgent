@@ -76,7 +76,7 @@ function HomeContent() {
   const conversationIdRef = useRef("");
 
   const API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY || "";
-  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ;
 
   // Fetch agent info on load
   useEffect(() => {
@@ -92,6 +92,8 @@ function HomeContent() {
       let dbAgentName = "";
       let remoteAgentName = "";
       let remoteDescription = "";
+      const rememberedName =
+        typeof window !== "undefined" ? localStorage.getItem("ns_last_agent_name") || "" : "";
 
       // 1) Resolve display name from database first.
       if (userId) {
@@ -134,7 +136,7 @@ function HomeContent() {
       if (!mounted) return;
 
       setAgentInfo({
-        name: dbAgentName || remoteAgentName || "VOICE AGENT",
+        name: dbAgentName || remoteAgentName || rememberedName || "VOICE AGENT",
         description: remoteDescription,
       });
       setAgentLoading(false);

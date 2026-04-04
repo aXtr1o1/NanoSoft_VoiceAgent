@@ -3,6 +3,7 @@
 import { Suspense, useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
+import DashboardView from "./components/Dashboard";
 import { getUserIdFromUrl, createUserHeader } from "./api/users";
 
 type VoiceOption = {
@@ -157,10 +158,12 @@ function DashboardContent() {
         return;
       }
       localStorage.setItem("ns_last_agent_id", selectedAgentId);
+      localStorage.setItem("ns_last_agent_name", agent.name || "");
       if (userId) {
         sessionStorage.setItem("nanosoft_user_id", userId);
       }
       setIsCallDropdownOpen(false);
+
       router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}`);
     };
 
@@ -190,7 +193,8 @@ function DashboardContent() {
     const [theme, setTheme] = useState<'light'|'dark'>('light');
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
-    const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+    const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
+    const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
 
     // Central theme applier: updates localStorage, DOM classes and state immediately
     const applyTheme = (t: 'light'|'dark') => {
@@ -337,6 +341,7 @@ function DashboardContent() {
     ];
 
     const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
+    const canCreateAgent = getMissingRequiredFields().length === 0;
 
     const [view, setView] = useState<'dashboard'|'config'|'history'>('dashboard');
 
@@ -492,12 +497,11 @@ function DashboardContent() {
         <header className="main-header">
           <div className="agent-name">Agent</div>
           <div className="header-right" ref={callDropdownRef} style={{ position: 'relative' }}>
-           <button className="call-Agent" onClick={handleSaveAgent} disabled={isCallingAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
-            {isCallingAgent ? "Saving..." : "Save"}
-           </button>
-           <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
-            Call Agent
-           </button>
+           {view === 'config' && (
+             <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
+              Call Agent
+             </button>
+           )}
 
            {isCallDropdownOpen && (
             <div
@@ -687,52 +691,24 @@ function DashboardContent() {
               </div>
             </div>
           </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gridColumn: '2 / 3', justifySelf: 'end', width: 'fit-content', marginTop: 16 }}>
+            <button
+              className="call-Agent"
+              onClick={handleSaveAgent}
+              disabled={isCallingAgent || !canCreateAgent}
+              style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle', opacity: isCallingAgent || !canCreateAgent ? 0.5 : 1, cursor: isCallingAgent || !canCreateAgent ? 'not-allowed' : 'pointer' }}
+            >
+              {isCallingAgent ? "Creating..." : "Create Agent"}
+            </button>
+          </div>
         </div>
         ) : view === 'history' ? (
           <div className="w-full">
             <AgentHistory />
           </div>
         ) : (
-          <div className="w-full">
-              <div className="px-6 py-4">
-              <h2 style={{fontSize:24,fontWeight:700}}>Good afternoon</h2>
-              <p style={{marginTop:6}}>Summary dashboard — Active calls, charts and metrics will appear here.</p>
-            </div>
-
-            <div className="w-full px-6 mt-4">
-              <div className="bg-white/5 border rounded-md p-4" style={{ borderColor: 'rgba(255,255,255,0.04)' }}>
-                <h3 className="font-display text-sm mb-2">Created Agents</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr style={{ textAlign: 'left' }}>
-                        <th className="py-2">Agent</th>
-                        <th className="py-2">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {isDbAgentsLoading ? (
-                        <tr>
-                          <td className="py-2" colSpan={2}>Loading agents...</td>
-                        </tr>
-                      ) : dbAgents.length === 0 ? (
-                        <tr>
-                          <td className="py-2" colSpan={2}>No agents created yet.</td>
-                        </tr>
-                      ) : (
-                        dbAgents.map((a) => (
-                          <tr key={a.id}>
-                            <td className="py-2">{a.name}</td>
-                            <td className="py-2">{new Date(a.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
+          <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} />
         )}
       </section>
       </main>
