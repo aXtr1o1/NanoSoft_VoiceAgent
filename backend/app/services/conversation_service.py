@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from models.conversation import Conversation
 from models.data_collection_result import DataCollectionResult
 from services.elevenlabs import fetch_conversation
+import asyncio
 from logger import get_logger
 
 logger = get_logger("services.conversation")
@@ -21,18 +22,29 @@ async def save_conversation_to_db(
 
     # Fetch full conversation data from ElevenLabs.
     # If ElevenLabs is temporarily unavailable, save a minimal record instead of failing.
-    try:
-        data = await fetch_conversation(elevenlabs_conversation_id)
-    except HTTPException as exc:
-        logger.warning(
-            f"ElevenLabs conversation fetch failed, saving fallback row | elevenlabs_conversation_id={elevenlabs_conversation_id} | status={exc.status_code} | detail={exc.detail}"
-        )
-        data = {}
-    except Exception as exc:
-        logger.warning(
-            f"Unexpected fetch error, saving fallback row | elevenlabs_conversation_id={elevenlabs_conversation_id} | error={exc}"
-        )
-        data = {}
+    MAX_ATTEMPTS = 10
+    POLL_INTERVAL = 3
+
+    data = {}
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            data = await fetch_conversation(elevenlabs_conversation_id)
+            status = data.get("status", "")
+            logger.info(f"Poll attempt {attempt}/{MAX_ATTEMPTS} | status={status}")
+            if status != "processing":
+                break
+        except HTTPException as exc:
+            logger.warning(f"ElevenLabs fetch failed on attempt {attempt} | status={exc.status_code} | detail={exc.detail}")
+            data = {}
+        except Exception as exc:
+            logger.warning(f"Unexpected fetch error on attempt {attempt} | error={exc}")
+            data = {}
+
+        if attempt < MAX_ATTEMPTS:
+            logger.info(f"Still processing, waiting {POLL_INTERVAL}s before retry...")
+            await asyncio.sleep(POLL_INTERVAL)
+    else:
+        logger.warning(f"Still processing after {MAX_ATTEMPTS} attempts, saving available data.")
 
     transcript = data.get("transcript") or []
     metadata = data.get("metadata") or {}
