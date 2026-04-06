@@ -57,7 +57,7 @@ jobs:
 
   # --- DEPLOYMENT JOB ---
   deploy_backend:
-    needs: backend
+    needs: [backend,frontend]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
