@@ -83,6 +83,7 @@ jobs:
             git reset --hard
             git pull origin Testing
             cd ~/NanoSoft_VoiceAgent/backend
+            python3 -m venv venv
             source venv/bin/activate
             pip install -r requirements.txt
             sudo cp backend/deploy/nanosoft-backend.service /etc/systemd/system/
