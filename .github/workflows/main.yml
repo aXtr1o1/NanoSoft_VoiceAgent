@@ -57,10 +57,18 @@ jobs:
 
   # --- DEPLOYMENT JOB ---
   deploy_backend:
-    needs: backend
+    needs: [backend,frontend]
+    
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    if: github.event_name == 'push'
     steps:
+      
+      - name: Verify deploy secrets
+        run: |
+          if [ -z "${{ secrets.REMOTE_HOST }}" ]; then echo "::error::Secret EC2_HOST is not set."; exit 1; fi
+          if [ -z "${{ secrets.REMOTE_USER }}" ]; then echo "::error::Secret EC2_USER is not set."; exit 1; fi
+          if [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]; then echo "::error::Secret EC2_SSH_KEY is not set."; exit 1; fi
+    
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -69,12 +77,16 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd ~/NanoSoft_VoiceAgent
+            git fetch origin
+            git reset --hard
+            git checkout Testing
+            git reset --hard
             git pull origin Testing
             cd ~/NanoSoft_VoiceAgent/backend
+            python3 -m venv venv
             source venv/bin/activate
             pip install -r requirements.txt
             sudo cp backend/deploy/nanosoft-backend.service /etc/systemd/system/
             sudo systemctl daemon-reload
             sudo systemctl enable nanosoft-backend.service
             sudo systemctl restart nanosoft-backend.service
-            sudo systemctl status nanosoft-backend.service --no-pager
