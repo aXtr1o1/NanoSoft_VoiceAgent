@@ -1,0 +1,148 @@
+# ============================================================
+# routers/webhook.py
+# These are the 3 webhook endpoints that ElevenLabs calls
+# when the AI agent needs to execute a tool during a call.
+#
+# ElevenLabs Tool → POST to our endpoint → We process → Return result
+# The result is sent back to the LLM so it can continue the conversation.
+#
+# Endpoints:
+#   POST /webhook/get-customer     → fetch or check customer by phone
+#   POST /webhook/create-ticket    → create a new service ticket
+#   POST /webhook/get-ticket-status → fetch latest ticket status
+# ============================================================
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from database import get_db
+from schemas.webhook import (
+    GetCustomerRequest, GetCustomerResponse,
+    CreateTicketRequest, CreateTicketResponse,
+    GetTicketStatusRequest, GetTicketStatusResponse,
+)
+from services.webhook_service import (
+    get_customer_by_phone,
+    create_ticket,
+    get_ticket_status,
+)
+from logger import get_logger
+
+logger = get_logger("routers.webhook")
+
+router = APIRouter(
+    prefix="/webhook",
+    tags=["Webhook — ElevenLabs Tool Calls"]
+)
+
+
+# ─── Tool 1: Get Customer by Phone ────────────────────────────────────────────
+
+@router.post(
+    "/get-customer",
+    response_model=GetCustomerResponse,
+    summary="Fetch customer details by phone number",
+    description=(
+        "Called by ElevenLabs AI when the caller provides their phone number. "
+        "Returns customer details if found, or signals new customer if not."
+    )
+)
+def webhook_get_customer(
+    request: GetCustomerRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    ElevenLabs calls this tool when:
+    - AI has collected the phone number from the caller.
+    - AI needs to know if this is a new or returning customer.
+
+    Flow:
+    - Found → AI greets by name, loads default location.
+    - Not found → AI collects name + location from caller.
+    """
+    logger.info(f"[TOOL CALL] get_customer_by_phone | phone={request.phone}")
+
+    try:
+        result = get_customer_by_phone(request, db)
+        logger.info(f"[TOOL RESULT] customer_exists={result.exists} | name={result.name}")
+        return result
+
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] get_customer_by_phone failed | error={str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch customer: {str(e)}")
+
+
+# ─── Tool 2: Create Ticket ────────────────────────────────────────────────────
+
+@router.post(
+    "/create-ticket",
+    response_model=CreateTicketResponse,
+    summary="Create a new service ticket",
+    description=(
+        "Called by ElevenLabs AI after collecting all issue details from the caller. "
+        "Creates ticket in DB and returns the ticket ID and SLA time."
+    )
+)
+def webhook_create_ticket(
+    request: CreateTicketRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    ElevenLabs calls this tool when:
+    - AI has confirmed the issue type, priority, and location.
+    - Troubleshooting (if applicable) did not resolve the issue.
+    - AI is ready to raise the service request.
+
+    Flow:
+    - Ticket created → AI confirms ticket ID and SLA to caller.
+    """
+    logger.info(
+        f"[TOOL CALL] create_ticket | phone={request.customer_phone} | "
+        f"issue={request.issue_type} | priority={request.priority} | "
+        f"location={request.building}, {request.floor}, {request.spot}"
+    )
+
+    try:
+        result = create_ticket(request, db)
+        logger.info(f"[TOOL RESULT] ticket_created={result.success} | ticket_id={result.ticket_id}")
+        return result
+
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] create_ticket failed | error={str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to create ticket: {str(e)}")
+
+
+# ─── Tool 3: Get Ticket Status ────────────────────────────────────────────────
+
+@router.post(
+    "/get-ticket-status",
+    response_model=GetTicketStatusResponse,
+    summary="Get the latest ticket status for a customer",
+    description=(
+        "Called by ElevenLabs AI when the caller asks about their complaint status. "
+        "Returns the most recent active ticket details."
+    )
+)
+def webhook_get_ticket_status(
+    request: GetTicketStatusRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    ElevenLabs calls this tool when:
+    - Caller says something like 'what is my complaint status'.
+    - AI needs to fetch and read out the latest ticket info.
+
+    Flow:
+    - Ticket found → AI reads out status, priority, and expected resolution.
+    - Not found → AI informs caller that no active tickets exist.
+    """
+    logger.info(f"[TOOL CALL] get_ticket_status | phone={request.customer_phone}")
+
+    try:
+        result = get_ticket_status(request, db)
+        logger.info(f"[TOOL RESULT] found={result.found} | status={result.status}")
+        return result
+
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] get_ticket_status failed | error={str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch ticket status: {str(e)}")

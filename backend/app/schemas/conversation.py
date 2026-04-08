@@ -6,7 +6,7 @@ from typing import List, Optional, Any
 
 class ConversationSave(BaseModel):
     user_id: UUID
-    agent_id: UUID                        # your internal agent ID
+    agent_id: str                       # your internal agent ID
     elevenlabs_conversation_id: str
 
 

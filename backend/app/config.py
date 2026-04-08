@@ -13,3 +13,8 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_BASE_URL = "https://api.elevenlabs.io/v1"
 
 DATABASE_URL = f"postgresql://{PG_USER}:{PG_PASSWORD}@{PG_HOST}:{PG_PORT}/{PG_DATABASE}"
+
+
+# ── Nano AI additions ──────────────────────────────────────────────────────────
+BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
+KNOWLEDGE_BASE_ID = os.getenv("KNOWLEDGE_BASE_ID", "")

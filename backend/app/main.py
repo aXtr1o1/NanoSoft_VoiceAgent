@@ -1,44 +1,73 @@
+# ============================================================
+# main.py
+# FastAPI application entry point.
+# Registers all routers including the new webhook router
+# that handles ElevenLabs tool calls during voice conversations.
+# ============================================================
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import Base, engine
 import models
-from routers import users, agents, conversations, voices
+from routers import users, agents, conversations, voices, webhook
 from logger import get_logger
+from routers import knowledge_base
+
 
 logger = get_logger("main")
 
-# ─── Create all tables on startup ─────────────────────────────────────────────
+# ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
 Base.metadata.create_all(bind=engine)
 logger.info("Database tables ready ✅")
 
-# ─── FastAPI App ──────────────────────────────────────────────────────────────
+# ─── FastAPI App ───────────────────────────────────────────────────────────────
 app = FastAPI(
-    title="ElevenLabs Voice Agent Platform",
-    description="Multi-user voice agent platform powered by ElevenLabs",
+    title="Nano AI — FM Voice Agent Platform",
+    description=(
+        "Voice-based AI helpdesk platform for Facility Management. "
+        "Powered by ElevenLabs Conversational AI. "
+        "Handles calls, ticket creation, and customer management."
+    ),
     version="1.0.0"
 )
 
-# ─── CORS ─────────────────────────────────────────────────────────────────────
+# ─── CORS ──────────────────────────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],       # Restrict to specific origins in production
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ─── Routers ──────────────────────────────────────────────────────────────────
+# ─── Routers ───────────────────────────────────────────────────────────────────
+
+# Existing routers
 app.include_router(users.router)
 app.include_router(agents.router)
 app.include_router(conversations.router)
 app.include_router(voices.router)
+app.include_router(knowledge_base.router)
+
+# NEW — Webhook router for ElevenLabs tool calls
+# These endpoints are called by ElevenLabs during live voice conversations
+app.include_router(webhook.router)
 
 logger.info("All routers registered ✅")
+logger.info("Webhook endpoints active at /webhook/* ✅")
 
 
-# ─── Health Check ─────────────────────────────────────────────────────────────
+# ─── Health Check ──────────────────────────────────────────────────────────────
 @app.get("/", tags=["Health"])
 def root():
     logger.info("Health check hit")
-    return {"status": "ok", "message": "ElevenLabs Voice Agent Platform is running."}
+    return {
+        "status": "ok",
+        "message": "Nano AI — FM Voice Agent Platform is running.",
+        "webhook_endpoints": {
+            "get_customer":    "POST /webhook/get-customer",
+            "create_ticket":   "POST /webhook/create-ticket",
+            "get_ticket_status": "POST /webhook/get-ticket-status"
+        }
+    }

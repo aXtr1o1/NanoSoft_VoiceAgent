@@ -17,3 +17,4 @@ class User(Base):
     # Relationships
     agents = relationship("Agent", back_populates="user", cascade="all, delete")
     conversations = relationship("Conversation", back_populates="user", cascade="all, delete")
+    knowledge_bases = relationship("KnowledgeBase", back_populates="user", cascade="all, delete") 
