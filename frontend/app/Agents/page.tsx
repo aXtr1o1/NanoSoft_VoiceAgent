@@ -56,9 +56,9 @@ function HomeContent() {
   const searchParams = useSearchParams();
   const agentId = searchParams.get("agent_id") || "";
   const userId =
-    (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
-    searchParams.get("user_id") ||
-    "";
+  searchParams.get("user_id") ||
+  (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
+  "";
 
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
@@ -71,13 +71,17 @@ function HomeContent() {
   const [conversationId, setConversationId] = useState("");
 
   // ✅ FIX: Added conversationIdRef to avoid stale closure bug
-  const conversationRef = useRef<ConversationSession | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const conversationIdRef = useRef("");
+const conversationRef = useRef<ConversationSession | null>(null);
+const timerRef = useRef<NodeJS.Timeout | null>(null);
+const conversationIdRef = useRef("");
+const agentIdRef = useRef(agentId);
 
   const API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY || "";
-  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ;
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
 
+  useEffect(() => {
+    agentIdRef.current = agentId;
+  }, [agentId]);
   // Fetch agent info on load
   useEffect(() => {
     if (!agentId) {
@@ -99,11 +103,12 @@ function HomeContent() {
       if (userId) {
         try {
           const agentsRes = await fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-            headers: {
-              "Content-Type": "application/json",
-              "user-id": userId,
-            },
-          });
+  headers: {
+    "Content-Type": "application/json",
+    "user-id": userId,
+    "ngrok-skip-browser-warning": "true",
+  },
+});
 
           if (agentsRes.ok) {
             const agents = (await agentsRes.json()) as BackendAgent[];
@@ -160,22 +165,23 @@ function HomeContent() {
   }, [status]);
 
   // Save by conversation id via backend route. Avoid direct frontend fetch to ElevenLabs transcript API.
-  const downloadAllHistory = useCallback(async () => {
-    try {
-      const convId = conversationIdRef.current;
-      if (!convId) return "skipped" as const;
+  const downloadAllHistory = useCallback(async (convId: string) => {
+  try {
+    const currentAgentId = agentIdRef.current;
+    if (!convId || !userId || !currentAgentId) return "skipped" as const;
 
-      const saveRes = await fetch("/api/save-log", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId,
-          agentId,
-          conversationId: convId,
-          transcript: "",
-          collectedData: "",
-        }),
-      });
+    const saveRes = await fetch(`${BACKEND_URL}/conversations/save`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "user-id": userId,
+      },
+      body: JSON.stringify({
+        user_id: userId,
+        agent_id: currentAgentId,
+        elevenlabs_conversation_id: convId,
+      }),
+    });
 
       const errorText = saveRes.ok ? "" : await saveRes.text();
 
@@ -234,24 +240,26 @@ function HomeContent() {
           setStatusText("CONNECTED");
         },
         onDisconnect: async () => {
-          setStatus("ended");
-          setStatusText("SESSION ENDED");
+      const convId = conversationIdRef.current;
+      const debugAgentId = agentIdRef.current;
+      const debugUserId = userId;
+      alert(`convId: ${convId} | agentId: ${debugAgentId} | userId: ${debugUserId}`);
+      setStatus("ended");
+      setStatusText("SESSION ENDED");
           if (timerRef.current) clearInterval(timerRef.current);
-          let saveState = await downloadAllHistory(); // ← replaces: await downloadLog(cId)
+          let saveState = await downloadAllHistory(convId);
 
-          // ElevenLabs conversation data may not be ready immediately after disconnect.
-          // Retry a couple of times before declaring the save failed.
           if (saveState === "failed") {
             for (let attempt = 2; attempt <= 3 && saveState === "failed"; attempt++) {
               setStatusText(`RETRYING SAVE ${attempt}/3`);
               await wait(1200);
-              saveState = await downloadAllHistory();
+              saveState = await downloadAllHistory(convId);
             }
           }
 
           if (saveState === "saved") setStatusText("LOG SAVED");
-          else if (saveState === "partial") setStatusText("FILES SAVED");
           else if (saveState === "failed") setStatusText("SAVE FAILED");
+          else if (saveState === "skipped") setStatusText("SAVE SKIPPED");
         },
 
         onError: (err) => {

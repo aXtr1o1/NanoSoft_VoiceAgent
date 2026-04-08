@@ -107,9 +107,10 @@ function DashboardContent() {
       const payload = {
         user_id: userId,
         name: agentName.trim(),
-        system_prompt: rulesAndTone.trim(),
+        admin_custom_prompt: rulesAndTone.trim(),
         voice_id: selectedVoiceId,
         data_collection_fields: parseDataCollectionFields(),
+        knowledge_base_id: process.env.NEXT_PUBLIC_KNOWLEDGE_BASE_ID || ""
       };
 
       setIsCallingAgent(true);
@@ -164,7 +165,7 @@ function DashboardContent() {
       }
       setIsCallDropdownOpen(false);
 
-      router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}`);
+      router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`);
     };
 
     // LLM modal state
@@ -224,7 +225,9 @@ function DashboardContent() {
     useEffect(() => {
       let mounted = true;
 
-      fetch(`${BACKEND_URL}/`)
+      fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+  headers: createUserHeader(userId),
+})
         .then((response) => {
           if (!mounted) return;
           if (response.ok) {
@@ -348,7 +351,12 @@ function DashboardContent() {
     useEffect(() => {
       let mounted = true;
 
-      fetch(`${BACKEND_URL}/voices`)
+      fetch(`${BACKEND_URL}/voices`, {
+  headers: {
+    "Content-Type": "application/json",
+    "ngrok-skip-browser-warning": "true",
+  },
+})
         .then((response) => {
           if (!response.ok) {
             throw new Error("Failed to load voices");

@@ -13,5 +13,9 @@ export function getUserIdFromUrl(url: URL): { "user-id": string } | null {
 
 // Pass user_id in header
 export function createUserHeader(userId: string) {
-  return { "user-id": userId };
+  return {
+    "Content-Type": "application/json",
+    "user-id": userId,
+    "ngrok-skip-browser-warning": "true",
+  };
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 type DashboardAgent = {
   id: string;
+  user_id: string;
   elevenlabs_agent_id: string;
   name: string;
   created_at: string;
@@ -24,10 +25,10 @@ function resolveBaseUrl(deployedBaseUrl: string): string {
   return "";
 }
 
-function buildShareUrl(base: string, agentId: string): string {
+function buildShareUrl(base: string, agentId: string, userId: string): string {
   const safeBase = (base || "").trim().replace(/\/+$/, "");
   if (!safeBase) return "";
-  return `${safeBase}/Agents?agent_id=${encodeURIComponent(agentId)}`;
+  return `${safeBase}/Agents?agent_id=${encodeURIComponent(agentId)}&user_id=${encodeURIComponent(userId)}`;
 }
 
 function formatDate(value: string): string {
@@ -257,7 +258,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
                 </tr>
               ) : (
                 agents.map((agent) => {
-                  const shareUrl = buildShareUrl(resolvedBaseUrl, agent.elevenlabs_agent_id);
+                  const shareUrl = buildShareUrl(resolvedBaseUrl, agent.elevenlabs_agent_id, agent.user_id);
                   return (
                     <tr key={agent.id} style={{ borderBottom: "1px solid rgba(148, 163, 184, 0.22)", transition: "background 180ms ease" }}>
                       <td style={{ padding: "10px 8px", color: "#0f172a", fontWeight: 600 }}>{agent.name}</td>
