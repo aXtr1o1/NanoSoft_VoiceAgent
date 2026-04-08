@@ -1,0 +1,92 @@
+name: CI/CD-Frontend & Backend Deployment
+
+on:
+  push:
+    branches:
+      - Testing
+  pull_request:
+    branches:
+      - Testing
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: |
+          cd frontend
+          npm ci --prefer-offline --no-audit || npm install
+
+      - name: Run frontend tests
+        run: |
+          cd frontend
+          node App.test.js
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          cd backend
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Run backend tests (pytest)
+        run: |
+          cd backend
+          pytest
+
+  # --- DEPLOYMENT JOB ---
+  deploy_backend:
+    needs: [backend,frontend]
+    
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      
+      - name: Verify deploy secrets
+        run: |
+          if [ -z "${{ secrets.REMOTE_HOST }}" ]; then echo "::error::Secret EC2_HOST is not set."; exit 1; fi
+          if [ -z "${{ secrets.REMOTE_USER }}" ]; then echo "::error::Secret EC2_USER is not set."; exit 1; fi
+          if [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]; then echo "::error::Secret EC2_SSH_KEY is not set."; exit 1; fi
+    
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.REMOTE_HOST }}
+          username: ${{ secrets.REMOTE_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd ~/NanoSoft_VoiceAgent
+            git fetch origin
+            git reset --hard
+            git checkout Testing
+            git reset --hard
+            git pull origin Testing
+            cd ~/NanoSoft_VoiceAgent/backend
+            python3 -m venv venv
+            source venv/bin/activate
+            pip install -r requirements.txt
+            sudo cp backend/deploy/nanosoft-backend.service /etc/systemd/system/
+            sudo systemctl daemon-reload
+            sudo systemctl enable nanosoft-backend.service
+            sudo systemctl restart nanosoft-backend.service
