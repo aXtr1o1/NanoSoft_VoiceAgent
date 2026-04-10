@@ -50,6 +50,10 @@ def get_customer_by_phone(
     customer = db.query(Customer).filter(Customer.phone == phone).first()
 
     if customer:
+        # ← NEW: backfill name if it was missing
+        if not customer.name and request.name:
+            customer.name = request.name
+            db.commit()
         logger.info(f"Returning customer found | customer_id={customer.id} | name={customer.name}")
         return GetCustomerResponse(
             exists=True,
@@ -102,6 +106,8 @@ def create_ticket(
         customer = Customer(
             id=uuid.uuid4(),
             phone=phone,
+            name=request.customer_name or None,    # ← NEW
+            email=request.customer_email or None,  # ← NEW
             building=request.building,
             floor=request.floor,
             spot=request.spot,
@@ -121,6 +127,7 @@ def create_ticket(
         spot=request.spot,
         status="Open",
         created_at=datetime.utcnow(),
+        conversation_id=request.conversation_id or None,  # ← NEW
     )
     db.add(ticket)
     db.commit()

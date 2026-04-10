@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from config import ELEVENLABS_API_KEY, ELEVENLABS_BASE_URL, BACKEND_URL
 from services.prompt_builder import build_merged_prompt
 from logger import get_logger
-
+from typing import List
 logger = get_logger("services.elevenlabs")
 
 HEADERS = {
@@ -176,7 +176,7 @@ async def create_elevenlabs_agent(
     admin_custom_prompt: str,
     voice_id: str,
     data_collection_fields: list,
-    knowledge_base_id: str = None
+    knowledge_base_ids: List[str] = []
 ) -> str:
     """
     Creates a new FM voice agent on ElevenLabs.
@@ -214,10 +214,10 @@ async def create_elevenlabs_agent(
                             "rag": {
                                 "enabled": True,
                                 "embedding_model": "e5_mistral_7b_instruct",
-                                "knowledge_base_ids": [knowledge_base_id]
+                                "knowledge_base_ids": knowledge_base_ids
                             }
                         }
-                        if knowledge_base_id else {}
+                        if knowledge_base_ids else {}
                     )
                 },
                 "language": "en"
@@ -239,8 +239,7 @@ async def create_elevenlabs_agent(
 
     logger.debug(f"Tool IDs attached to agent: {tool_ids}")
     logger.debug(f"Webhook base URL: {BACKEND_URL}")
-    if knowledge_base_id:
-        logger.info(f"Knowledge base attached | kb_id={knowledge_base_id}")
+    
 
     # ── Step 4: Call ElevenLabs API ───────────────────────────────────────────
     async with httpx.AsyncClient() as client:
@@ -276,7 +275,7 @@ async def update_elevenlabs_agent(
     admin_custom_prompt: str,
     voice_id: str,
     data_collection_fields: list,
-    knowledge_base_id: str = None
+    knowledge_base_ids: List[str] = []
 ):
     """Updates an existing ElevenLabs agent. Re-merges prompt and re-creates tools."""
     logger.info(f"Updating ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
@@ -296,10 +295,10 @@ async def update_elevenlabs_agent(
                             "rag": {
                                 "enabled": True,
                                 "embedding_model": "e5_mistral_7b_instruct",
-                                "knowledge_base_ids": [knowledge_base_id]
+                                "knowledge_base_ids": knowledge_base_ids
                             }
                         }
-                        if knowledge_base_id else {}
+                        if knowledge_base_ids else {}
                     )
                 },
                 "language": "en"

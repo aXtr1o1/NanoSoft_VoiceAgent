@@ -86,7 +86,7 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
         admin_custom_prompt=body.admin_custom_prompt,   # ← admin section only
         voice_id=body.voice_id,
         data_collection_fields=body.data_collection_fields,
-        knowledge_base_id=body.knowledge_base_id        # ← KB attached here
+        knowledge_base_ids=body.knowledge_base_ids        # ← KB attached here
     )
 
     logger.info(f"ElevenLabs agent created | elevenlabs_agent_id={elevenlabs_agent_id}")
@@ -188,7 +188,7 @@ async def update_agent(
         admin_custom_prompt=agent.system_prompt,        # ← re-merged inside service
         voice_id=agent.voice_id,
         data_collection_fields=agent.data_collection_fields,
-        knowledge_base_id=body.knowledge_base_id        # ← pass new KB ID if provided
+        knowledge_base_ids=body.knowledge_base_ids        # ← pass new KB ID if provided
     )
 
     db.commit()

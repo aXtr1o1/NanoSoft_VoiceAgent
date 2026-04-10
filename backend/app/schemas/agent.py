@@ -38,7 +38,7 @@ class AgentCreate(BaseModel):
     # Optional: ElevenLabs Knowledge Base document ID.
     # Upload fm_knowledge_base.txt to ElevenLabs dashboard first,
     # then paste the returned document ID here.
-    knowledge_base_id: Optional[str] = None
+    knowledge_base_ids: Optional[List[str]] = []
 
 
 class AgentUpdate(BaseModel):
@@ -52,7 +52,7 @@ class AgentUpdate(BaseModel):
     data_collection_fields: Optional[List[str]] = None
 
     # KB ID can also be updated if admin wants to attach a different KB
-    knowledge_base_id: Optional[str] = None
+    knowledge_base_ids: Optional[List[str]] = None
 
 
 class AgentResponse(BaseModel):

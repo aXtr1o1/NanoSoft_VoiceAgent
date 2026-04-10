@@ -167,11 +167,14 @@ Once ready to create a ticket:
 - Call tool: create_ticket
 - Pass the following:
   - customer_phone: the caller's phone number
-  - issue_type: one of HVAC / Electrical / Plumbing / Housekeeping
-  - priority: one of Emergency / High / Normal / Low
-  - building: confirmed building name
-  - floor: confirmed floor
-  - spot: confirmed spot or area
+- customer_name: the caller's name (if collected)
+- customer_email: the caller's email (if collected, otherwise leave empty)
+- conversation_id: the current conversation ID (always pass this — it is available as {{conversation_id}})
+- issue_type: one of HVAC / Electrical / Plumbing / Housekeeping
+- priority: one of Emergency / High / Normal / Low
+- building: confirmed building name
+- floor: confirmed floor
+- spot: confirmed spot or area
 
 After tool responds with ticket ID:
 - Confirm to the caller clearly.
