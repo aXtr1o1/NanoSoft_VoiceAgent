@@ -10,13 +10,16 @@
 from sqlalchemy.orm import Session
 from datetime import datetime
 import uuid
+import httpx
 
 from models import Customer, Ticket, Conversation
 from schemas.webhook import (
     GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
+    ChatToolRequest, ChatToolResponse,
 )
+from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
 from logger import get_logger
 
 logger = get_logger("services.webhook")
@@ -30,6 +33,63 @@ SLA_MESSAGES = {
     "Normal":    "within 2 hours",
     "Low":       "within 4 hours",
 }
+
+
+async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
+    """Forward chat request to external /chat backend via HTTP POST."""
+    endpoint = CHAT_BRIDGE_URL.strip()
+    if endpoint.startswith("ws://") or endpoint.startswith("wss://"):
+        logger.error("CHAT_BRIDGE_URL must be HTTP/HTTPS for webhook tools")
+        return ChatToolResponse(
+            success=False,
+            response="Chat backend is WebSocket-only. Please expose an HTTP POST /chat endpoint."
+        )
+
+    # Send both naming conventions to support different upstream schemas.
+    # Some backends expect message/session_id, others expect query/userName/sessionId.
+    query_text = (request.query or request.message or "").strip()
+    if not query_text:
+        return ChatToolResponse(success=False, response="query is required")
+
+    session_id = request.session_id or f"elv-{uuid.uuid4().hex[:12]}"
+    payload = {
+        "message": query_text,
+        
+        "query": query_text,
+        "session_id": session_id,
+        "sessionId": session_id,
+        "username": request.username,
+        "user_id": request.user_id,
+        "userId": request.user_id,
+        "userName": request.username,
+    }
+
+    logger.info(
+        "[CHAT BRIDGE] forwarding | endpoint=%s | username=%s | session_id=%s | query_len=%s",
+        endpoint,
+        request.username or "elevenlabs",
+        session_id,
+        len(query_text),
+    )
+
+    try:
+        timeout = httpx.Timeout(CHAT_BRIDGE_TIMEOUT_SECONDS)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.post(endpoint, json=payload)
+
+        if res.status_code >= 400:
+            logger.error(f"[CHAT BRIDGE] upstream error {res.status_code}")
+            return ChatToolResponse(success=False, response=f"Backend error: {res.status_code}")
+
+        data = res.json() if "application/json" in res.headers.get("content-type", "") else {}
+        reply = data.get("response") or data.get("reply") or data.get("message") or res.text[:1000]
+
+        logger.info("[CHAT BRIDGE] success")
+        return ChatToolResponse(success=True, response=reply or "No response.")
+
+    except httpx.RequestError as e:
+        logger.error(f"[CHAT BRIDGE] request failed: {e}")
+        return ChatToolResponse(success=False, response="Unable to reach chat backend.")
 
 
 # ─── 1. Get or Register Customer by Phone ─────────────────────────────────────

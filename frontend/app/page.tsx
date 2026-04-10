@@ -4,12 +4,21 @@ import { Suspense, useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
 import DashboardView from "./components/Dashboard";
+import KnowledgeBase from "./components/KnowledgeBase";
 import { getUserIdFromUrl, createUserHeader } from "./api/users";
 
 type VoiceOption = {
   voice_id: string;
   name: string;
   category?: string;
+};
+
+type KnowledgeBaseOption = {
+  id: string;
+  name: string;
+  elevenlabs_kb_id: string;
+  type: string;
+  created_at: string;
 };
 
 type DbAgent = {
@@ -37,6 +46,9 @@ function DashboardContent() {
     "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers."
   );
   const [dataFieldsInput, setDataFieldsInput] = useState("");
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseOption[]>([]);
+  const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([]);
+  const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
   const [isCallingAgent, setIsCallingAgent] = useState(false);
   const [dbAgents, setDbAgents] = useState<DbAgent[]>([]);
   const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
@@ -104,13 +116,22 @@ function DashboardContent() {
 
       setMissingFields([]);
 
+      const selectedKbIds = Array.from(
+        new Set(
+          knowledgeBases
+            .filter((kb) => selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id))
+            .map((kb) => kb.elevenlabs_kb_id)
+        )
+      );
+
       const payload = {
         user_id: userId,
         name: agentName.trim(),
         admin_custom_prompt: rulesAndTone.trim(),
         voice_id: selectedVoiceId,
         data_collection_fields: parseDataCollectionFields(),
-        knowledge_base_id: process.env.NEXT_PUBLIC_KNOWLEDGE_BASE_ID || ""
+        knowledge_base_ids: selectedKbIds,
+        knowledge_base_id: selectedKbIds[0] || ""
       };
 
       setIsCallingAgent(true);
@@ -139,10 +160,10 @@ function DashboardContent() {
           return next;
         });
         console.log("Agent saved successfully:", data);
-        alert("Agent saved successfully.");
+        showPopupMessage("Agent saved successfully.");
       } catch (error) {
         console.error("Save failed:", error);
-        alert("Failed to save agent. Check required fields and backend logs.");
+        showPopupMessage("Failed to save agent. Check required fields and backend logs.");
       } finally {
         setIsCallingAgent(false);
       }
@@ -155,7 +176,7 @@ function DashboardContent() {
     const handleSelectAgentFromDropdown = (agent: DbAgent) => {
       const selectedAgentId = agent.elevenlabs_agent_id || "";
       if (!selectedAgentId) {
-        alert("Selected agent id is missing.");
+        showPopupMessage("Selected agent id is missing.");
         return;
       }
       localStorage.setItem("ns_last_agent_id", selectedAgentId);
@@ -193,6 +214,8 @@ function DashboardContent() {
     // Theme (light/dark)
     const [theme, setTheme] = useState<'light'|'dark'>('light');
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+    const [popupMessage, setPopupMessage] = useState("");
+    const [isPopupOpen, setIsPopupOpen] = useState(false);
 
     const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
     const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
@@ -214,6 +237,11 @@ function DashboardContent() {
       }
     };
 
+    const showPopupMessage = (message: string) => {
+      setPopupMessage(message);
+      setIsPopupOpen(true);
+    };
+
     // Initialize theme on mount
     useEffect(() => {
       if (typeof window === 'undefined') return;
@@ -223,6 +251,10 @@ function DashboardContent() {
     }, []);
 
     useEffect(() => {
+      if (!userId) {
+        return;
+      }
+
       let mounted = true;
 
       fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
@@ -245,7 +277,7 @@ function DashboardContent() {
       return () => {
         mounted = false;
       };
-    }, [BACKEND_URL]);
+    }, [BACKEND_URL, userId]);
 
     useEffect(() => {
       if (!userId) {
@@ -337,6 +369,50 @@ function DashboardContent() {
       };
     }, [BACKEND_URL, userId]);
 
+    useEffect(() => {
+      if (!BACKEND_URL || !userId) {
+        setKnowledgeBases([]);
+        return;
+      }
+
+      let mounted = true;
+      setIsKnowledgeBasesLoading(true);
+
+      fetch(`${BACKEND_URL}/knowledge-bases?user_id=${encodeURIComponent(userId)}`, {
+        headers: createUserHeader(userId),
+      })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error("Failed to load knowledge bases");
+          }
+          return response.json();
+        })
+        .then((data) => {
+          if (!mounted) return;
+          const list = Array.isArray(data) ? (data as KnowledgeBaseOption[]) : [];
+          setKnowledgeBases(list);
+          setSelectedKnowledgeBaseIds((prev) => {
+            const validSelected = prev.filter((kbId) => list.some((kb) => kb.elevenlabs_kb_id === kbId));
+            if (validSelected.length > 0) {
+              return validSelected;
+            }
+            return list[0]?.elevenlabs_kb_id ? [list[0].elevenlabs_kb_id] : [];
+          });
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setKnowledgeBases([]);
+        })
+        .finally(() => {
+          if (!mounted) return;
+          setIsKnowledgeBasesLoading(false);
+        });
+
+      return () => {
+        mounted = false;
+      };
+    }, [BACKEND_URL, userId]);
+
     const modelGroups = [
       { group: 'Anthropic', models: [{ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', desc: 'High-quality assistant', latency: '~74 ~997ms', price: '$0.0225/min' }, { id:'claude-4.5', name:'Claude Sonnet 4.5', desc:'General purpose', latency:'~73 ~1.46s', price:'$0.0225/min' }] },
       { group: 'Google', models: [{ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', desc: 'Low-latency', latency: '~72 ~999ms', price: '$0.0011/min' }, { id:'gemini-3-pro', name:'Gemini 3 Pro', desc:'Preview', latency:'~69 ~3.4s', price:'$0.0156/min' }] },
@@ -346,7 +422,7 @@ function DashboardContent() {
     const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
     const canCreateAgent = getMissingRequiredFields().length === 0;
 
-    const [view, setView] = useState<'dashboard'|'config'|'history'>('dashboard');
+    const [view, setView] = useState<'dashboard'|'config'|'knowledge'|'history'>('dashboard');
 
     useEffect(() => {
       let mounted = true;
@@ -420,6 +496,7 @@ function DashboardContent() {
         <nav className="sidebar-nav">
           <button className={`nav-item ${view==='dashboard'?'active':''}`} onClick={() => setView('dashboard')}>Dashboard</button>
           <button className={`nav-item ${view==='config'?'active':''}`} onClick={() => setView('config')}>Agent</button>
+          <button className={`nav-item ${view==='knowledge'?'active':''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
           <button className={`nav-item ${view==='history'?'active':''}`} onClick={() => setView('history')}>History</button>
         
         </nav>
@@ -560,6 +637,7 @@ function DashboardContent() {
 
         {view === 'config' ? (
         <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="panel">
             <h3>Model & Behaviour</h3>
             <div className="form-row" style={getFieldGlowStyle(["name"])}>
@@ -627,33 +705,6 @@ function DashboardContent() {
             </div>
           </div>
 
-          <div className="panel large">
-            <h3>System Prompt</h3>
-            <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
-              <p>
-                <strong>Rules and Tone</strong>
-              </p>
-              <textarea
-                className="behaviour-textarea"
-                value={rulesAndTone}
-                onChange={(e) => setRulesAndTone(e.target.value)}
-              />
-              <div className="char-count">{rulesAndTone.length}/2000 characters</div>
-            </div>
-
-            <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
-              <p style={{ marginBottom: 8 }}>
-                <strong>Data Fields</strong>
-              </p>
-              <textarea
-                className="behaviour-textarea"
-                value={dataFieldsInput}
-                onChange={(e) => setDataFieldsInput(e.target.value)}
-                placeholder={"Enter the Fields"}
-              />
-              <div className="char-count">Enter one field per line</div>
-            </div>
-          </div>
           {/* LLM Selection Panel */}
           <div className="panel">
             <h3>LLM</h3>
@@ -670,7 +721,6 @@ function DashboardContent() {
               </div>
             </div>
           </div>
-                {/* Homepage: LLM inline settings removed (kept in modal only) */}
 
           {/* Voices / Expressive Mode Panel */}
           <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
@@ -699,8 +749,138 @@ function DashboardContent() {
               </div>
             </div>
           </div>
+          </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gridColumn: '2 / 3', justifySelf: 'end', width: 'fit-content', marginTop: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="panel large">
+            <h3>System Prompt</h3>
+            <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
+              <p>
+                <strong>Rules and Tone</strong>
+              </p>
+              <textarea
+                className="behaviour-textarea"
+                value={rulesAndTone}
+                onChange={(e) => setRulesAndTone(e.target.value)}
+              />
+              <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+            </div>
+
+            <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
+              <p style={{ marginBottom: 8 }}>
+                <strong>Data Fields</strong>
+              </p>
+              <textarea
+                className="behaviour-textarea"
+                value={dataFieldsInput}
+                onChange={(e) => setDataFieldsInput(e.target.value)}
+                placeholder={"Enter the Fields"}
+              />
+              <div className="char-count">Enter one field per line</div>
+            </div>
+
+            <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}) }}>
+              <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {isKnowledgeBasesLoading ? (
+                  <div style={{ color: "#6b7280", fontSize: 13 }}>Loading knowledge bases...</div>
+                ) : knowledgeBases.length === 0 ? (
+                  <div style={{ color: "#6b7280", fontSize: 13 }}>No knowledge bases found for this user.</div>
+                ) : (
+                  <>
+                    {selectedKnowledgeBaseIds.length > 0 ? (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                        {selectedKnowledgeBaseIds.map((selectedId) => {
+                          const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
+                          if (!selectedKb) return null;
+
+                          return (
+                            <div
+                              key={selectedId}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                padding: "6px 10px",
+                                borderRadius: 999,
+                                border: "1px solid #d1d5db",
+                                background: "#f8fafc",
+                                fontSize: 12,
+                              }}
+                            >
+                              <span>{selectedKb.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedKnowledgeBaseIds((prev) => prev.filter((kbId) => kbId !== selectedId));
+                                }}
+                                aria-label={`Remove ${selectedKb.name}`}
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: "#6b7280",
+                                  cursor: "pointer",
+                                  fontSize: 14,
+                                  lineHeight: 1,
+                                  padding: 0,
+                                }}
+                              >
+                                x
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto", paddingRight: 4 }}>
+                      {knowledgeBases.map((kb) => {
+                        const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
+                        return (
+                          <button
+                            key={kb.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedKnowledgeBaseIds((prev) =>
+                                prev.includes(kb.elevenlabs_kb_id)
+                                  ? prev
+                                  : [...prev, kb.elevenlabs_kb_id]
+                              );
+                            }}
+                            style={{
+                              width: "100%",
+                              textAlign: "left",
+                              padding: "10px 12px",
+                              borderRadius: 10,
+                              border: isSelected ? "1px solid #111" : "1px solid #e5e7eb",
+                              background: isSelected ? "#f8fafc" : "#fff",
+                              fontSize: 14,
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 10,
+                            }}
+                          >
+                            <span>{kb.name}</span>
+                            <span style={{ fontSize: 12, color: isSelected ? "#111" : "#6b7280" }}>
+                              {isSelected ? "Selected" : "Select"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div style={{ marginTop: 10, fontSize: 12, color: "#6b7280" }}>
+                Selected knowledge bases: {selectedKnowledgeBaseIds.length}
+              </div>
+            </div>
+          </div>
+          {/* Homepage: LLM inline settings removed (kept in modal only) */}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', width: 'fit-content', marginTop: 4, alignSelf: 'flex-end' }}>
             <button
               className="call-Agent"
               onClick={handleSaveAgent}
@@ -710,7 +890,10 @@ function DashboardContent() {
               {isCallingAgent ? "Creating..." : "Create Agent"}
             </button>
           </div>
+          </div>
         </div>
+        ) : view === 'knowledge' ? (
+          <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
         ) : view === 'history' ? (
           <div className="w-full">
             <AgentHistory />
@@ -887,6 +1070,44 @@ function DashboardContent() {
                 <button className="settings" onClick={()=>setIsVoiceModalOpen(false)}>Cancel</button>
                 <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); console.log('Voice settings saved', {selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity}); }}>Save</button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isPopupOpen && (
+        <div style={{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.34)',zIndex:95,padding:20}}>
+          <div
+            style={{
+              width: 'min(520px, 92vw)',
+              background: '#24171d',
+              border: '1px solid rgba(255, 196, 214, 0.28)',
+              borderRadius: 16,
+              padding: '18px 20px',
+              color: '#fff6f8',
+              boxShadow: '0 14px 34px rgba(0,0,0,0.36)',
+              fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
+            }}
+          >
+            <div style={{fontSize: 22, fontWeight: 600, marginBottom: 8}}>Message</div>
+            <div style={{fontSize: 15, color: '#f5dce4', lineHeight: 1.5}}>{popupMessage}</div>
+            <div style={{display:'flex',justifyContent:'flex-end',marginTop:16}}>
+              <button
+                type="button"
+                onClick={() => setIsPopupOpen(false)}
+                style={{
+                  border: '1px solid #ffd1e0',
+                  background: '#f7b7cc',
+                  color: '#2b1520',
+                  borderRadius: 999,
+                  padding: '8px 18px',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                OK
+              </button>
             </div>
           </div>
         </div>

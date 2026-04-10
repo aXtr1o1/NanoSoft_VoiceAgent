@@ -1,7 +1,8 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 PG_HOST = os.getenv("PG_HOST", "localhost")
 PG_PORT = os.getenv("PG_PORT", "5432")
@@ -18,3 +19,9 @@ DATABASE_URL = f"postgresql://{PG_USER}:{PG_PASSWORD}@{PG_HOST}:{PG_PORT}/{PG_DA
 # ── Nano AI additions ──────────────────────────────────────────────────────────
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 KNOWLEDGE_BASE_ID = os.getenv("KNOWLEDGE_BASE_ID", "")
+
+# Chat backend bridge — point to external /chat HTTP endpoint
+# IMPORTANT: This is a SEPARATE backend on a different port, NOT the main BACKEND_URL
+# Default assumes port 8001 locally, but override with CHAT_BRIDGE_URL env var for production/ngrok
+CHAT_BRIDGE_URL = os.getenv("CHAT_BRIDGE_URL", "http://localhost:8001/chat")
+CHAT_BRIDGE_TIMEOUT_SECONDS = float(os.getenv("CHAT_BRIDGE_TIMEOUT_SECONDS", "25"))

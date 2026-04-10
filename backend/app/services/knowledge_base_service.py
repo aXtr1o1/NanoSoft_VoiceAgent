@@ -2,6 +2,8 @@ import httpx
 from fastapi import HTTPException
 from config import ELEVENLABS_API_KEY, ELEVENLABS_BASE_URL
 from logger import get_logger
+import os
+import mimetypes
 
 logger = get_logger("services.knowledge_base")
 
@@ -41,9 +43,11 @@ async def create_kb_from_file(name: str, file_path: str) -> str:
     
     async with httpx.AsyncClient() as client:
         with open(file_path, "rb") as f:
+            file_name = os.path.basename(file_path)
+            content_type = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
             files = {
                 "name": (None, name),
-                "file": (file_path.split("/")[-1], f, "application/octet-stream")
+                "file": (file_name, f, content_type)
             }
             response = await client.post(
                 f"{ELEVENLABS_BASE_URL}/convai/knowledge-base/file",
@@ -52,7 +56,7 @@ async def create_kb_from_file(name: str, file_path: str) -> str:
             )
     
     if response.status_code not in [200, 201]:
-        logger.error(f"Failed to create KB | status={response.status_code}")
+        logger.error(f"Failed to create KB | status={response.status_code} | response={response.text}")
         raise HTTPException(status_code=response.status_code, detail=f"File KB creation failed: {response.text}")
     
     kb_id = response.json().get("id")

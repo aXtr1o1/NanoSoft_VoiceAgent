@@ -83,6 +83,17 @@ For QUERY about ticket status:
 - Call tool: get_ticket_status
 - Share the status, technician name if assigned, and expected resolution time.
 
+For QUERY that needs general information or knowledge lookup
+(and is NOT a ticket-status request):
+- Call tool: Query
+- Use this for questions about assets, BDM, PPM, and similar knowledge lookups.
+- Pass:
+   - query: caller's exact question
+   - username: caller name
+   - user_id: caller user id
+   - session_id: current call/session id if available
+- Use the Query tool response directly. Do not invent facts.
+
 For COMPLAINT or SERVICE REQUEST:
 - Continue to Step 4.
 

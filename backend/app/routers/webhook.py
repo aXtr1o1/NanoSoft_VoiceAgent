@@ -20,11 +20,13 @@ from schemas.webhook import (
     GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
+    ChatToolRequest, ChatToolResponse,
 )
 from services.webhook_service import (
     get_customer_by_phone,
     create_ticket,
     get_ticket_status,
+    run_chat_bridge,
 )
 from logger import get_logger
 
@@ -146,3 +148,30 @@ def webhook_get_ticket_status(
     except Exception as e:
         logger.error(f"[TOOL ERROR] get_ticket_status failed | error={str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to fetch ticket status: {str(e)}")
+
+
+# ─── Tool 4: Chat Backend Bridge ──────────────────────────────────────────────
+
+@router.post(
+    "/chat",
+    response_model=ChatToolResponse,
+    summary="Bridge to external /chat backend",
+    description="Forwards user message to external chat backend and returns reply."
+)
+async def webhook_chat_bridge(request: ChatToolRequest):
+    """ElevenLabs AI tool: bridge to external /chat HTTP endpoint."""
+    logger.info(
+        "[TOOL CALL] query_tool | username=%s | session_id=%s | query=%s",
+        request.username or "elevenlabs",
+        request.session_id or "new",
+        (request.query or request.message or "")[:120],
+    )
+
+    try:
+        result = await run_chat_bridge(request)
+        logger.info(f"[TOOL RESULT] success={result.success}")
+        return result
+
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] chat_bridge failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Chat bridge failed: {str(e)}")
