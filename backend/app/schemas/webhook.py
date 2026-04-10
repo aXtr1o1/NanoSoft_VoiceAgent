@@ -74,3 +74,20 @@ class GetTicketStatusResponse(BaseModel):
     priority: Optional[str] = None     # Emergency / High / Normal / Low
     created_at: Optional[str] = None   # When the ticket was created
     message: str                        # Full status message for the AI to speak
+
+
+# ─── chat_tool ────────────────────────────────────────────────────────────────
+
+class ChatToolRequest(BaseModel):
+    """Message to forward to external /chat backend."""
+    query: str                          # User query/question (primary input)
+    message: Optional[str] = None      # Backward-compatible alias for older callers
+    username: str                      # Required username/context hint
+    user_id: str                       # Required user id/context hint
+    session_id: Optional[str] = None   # Optional session identifier
+
+
+class ChatToolResponse(BaseModel):
+    """Response from external /chat backend."""
+    success: bool
+    response: str                       # Reply to return to AI

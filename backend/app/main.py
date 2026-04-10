@@ -68,6 +68,7 @@ def root():
         "webhook_endpoints": {
             "get_customer":    "POST /webhook/get-customer",
             "create_ticket":   "POST /webhook/create-ticket",
-            "get_ticket_status": "POST /webhook/get-ticket-status"
+            "get_ticket_status": "POST /webhook/get-ticket-status",
+            "chat_bridge":     "POST /webhook/chat"
         }
     }

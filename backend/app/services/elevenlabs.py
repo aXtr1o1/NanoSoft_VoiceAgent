@@ -90,6 +90,33 @@ TOOLS = [
             },
             "required": ["customer_phone"]
         }
+    },
+    {
+        "name": "Query",
+        "description": "Use this for user questions about assets, BDM, PPM, and other general knowledge lookups.",
+        "url": f"{BACKEND_URL}/webhook/chat",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "User query text to send to the external chat backend."
+                },
+                "username": {
+                    "type": "string",
+                    "description": "Required username for upstream chat context."
+                },
+                "user_id": {
+                    "type": "string",
+                    "description": "Required user id for upstream chat context."
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "Optional session identifier to preserve conversation context."
+                }
+            },
+            "required": ["query", "username", "user_id"]
+        }
     }
 ]
 
