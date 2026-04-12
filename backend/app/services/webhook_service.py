@@ -37,6 +37,15 @@ SLA_MESSAGES = {
 
 async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
     """Forward chat request to external /chat backend via HTTP POST."""
+    def first_non_empty(*values):
+        for value in values:
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text and text not in {'""', "''"}:
+                return text
+        return None
+
     endpoint = CHAT_BRIDGE_URL.strip()
     if endpoint.startswith("ws://") or endpoint.startswith("wss://"):
         logger.error("CHAT_BRIDGE_URL must be HTTP/HTTPS for webhook tools")
@@ -51,23 +60,34 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
     if not query_text:
         return ChatToolResponse(success=False, response="query is required")
 
+    resolved_user_name = first_non_empty(request.client_name)
+    resolved_user_id = first_non_empty(request.client_id)
+
+    if not resolved_user_name:
+        return ChatToolResponse(success=False, response="client_name is required")
+
+    if not resolved_user_id:
+        return ChatToolResponse(success=False, response="client_id is required")
+
     session_id = request.session_id or f"elv-{uuid.uuid4().hex[:12]}"
     payload = {
         "message": query_text,
-        
+
         "query": query_text,
         "session_id": session_id,
         "sessionId": session_id,
-        "username": request.username,
-        "user_id": request.user_id,
-        "userId": request.user_id,
-        "userName": request.username,
+        "client_name": resolved_user_name,
+        "client_id": resolved_user_id,
+        "username": resolved_user_name,
+        "user_id": resolved_user_id,
+        "userId": resolved_user_id,
+        "userName": resolved_user_name,
     }
 
     logger.info(
         "[CHAT BRIDGE] forwarding | endpoint=%s | username=%s | session_id=%s | query_len=%s",
         endpoint,
-        request.username or "elevenlabs",
+        resolved_user_name,
         session_id,
         len(query_text),
     )

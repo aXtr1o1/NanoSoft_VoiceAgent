@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type DashboardAgent = {
   id: string;
@@ -16,6 +16,14 @@ type DashboardProps = {
   deployedBaseUrl: string;
 };
 
+function normalizeClientParam(value: string | null): string {
+  const normalized = String(value ?? "").trim();
+  if (!normalized || normalized === '""' || normalized === "''") {
+    return "";
+  }
+  return normalized;
+}
+
 function resolveBaseUrl(deployedBaseUrl: string): string {
   const fromEnv = (deployedBaseUrl || "").trim().replace(/\/+$/, "");
   if (fromEnv) return fromEnv;
@@ -25,10 +33,24 @@ function resolveBaseUrl(deployedBaseUrl: string): string {
   return "";
 }
 
-function buildShareUrl(base: string, agentId: string, userId: string): string {
+function buildShareUrl(
+  base: string,
+  agentId: string,
+  userId: string,
+  clientName: string,
+  clientId: string
+): string {
   const safeBase = (base || "").trim().replace(/\/+$/, "");
   if (!safeBase) return "";
-  return `${safeBase}/Agents?agent_id=${encodeURIComponent(agentId)}&user_id=${encodeURIComponent(userId)}`;
+
+  const params = new URLSearchParams({
+    agent_id: agentId,
+    user_id: userId,
+    client_name: clientName,
+    client_id: clientId || userId,
+  });
+
+  return `${safeBase}/Agents?${params.toString()}`;
 }
 
 function formatDate(value: string): string {
@@ -46,6 +68,16 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
   const trafficBars = [30, 48, 42, 62, 70, 58, 76];
   const trafficColors = ["#38bdf8", "#2dd4bf", "#60a5fa", "#818cf8", "#a78bfa", "#22d3ee", "#7dd3fc"];
   const [animateIn, setAnimateIn] = useState(false);
+  const clientNameFromUrl = useMemo(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URL(window.location.href).searchParams;
+    return normalizeClientParam(params.get("client_name"));
+  }, []);
+  const clientIdFromUrl = useMemo(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URL(window.location.href).searchParams;
+    return normalizeClientParam(params.get("client_id"));
+  }, []);
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setAnimateIn(true));
@@ -258,7 +290,13 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
                 </tr>
               ) : (
                 agents.map((agent) => {
-                  const shareUrl = buildShareUrl(resolvedBaseUrl, agent.elevenlabs_agent_id, agent.user_id);
+                  const shareUrl = buildShareUrl(
+                    resolvedBaseUrl,
+                    agent.elevenlabs_agent_id,
+                    agent.user_id,
+                    clientNameFromUrl,
+                    clientIdFromUrl || agent.user_id
+                  );
                   return (
                     <tr key={agent.id} style={{ borderBottom: "1px solid rgba(148, 163, 184, 0.22)", transition: "background 180ms ease" }}>
                       <td style={{ padding: "10px 8px", color: "#0f172a", fontWeight: 600 }}>{agent.name}</td>
