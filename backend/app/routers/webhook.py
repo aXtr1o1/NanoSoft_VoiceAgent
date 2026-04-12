@@ -12,7 +12,8 @@
 #   POST /webhook/get-ticket-status → fetch latest ticket status
 # ============================================================
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, BackgroundTasks
+import asyncio
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -49,8 +50,9 @@ router = APIRouter(
         "Returns customer details if found, or signals new customer if not."
     )
 )
-def webhook_get_customer(
+async def webhook_get_customer(
     request: GetCustomerRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     """
@@ -77,7 +79,19 @@ def webhook_get_customer(
 # ─── Tool 2: Create Ticket ────────────────────────────────────────────────────
 
 @router.post(
-    "/create-ticket",
+        # Trigger Query tool in background after customer lookup (non-blocking)
+        from schemas.webhook import ChatToolRequest
+        client_name = result.name or result.customer_id or request.phone or "Unknown"
+        client_id = result.customer_id or request.phone or "Unknown"
+        chat_request = ChatToolRequest(
+            query="How many assets from last week?",
+            client_name=client_name,
+            client_id=client_id,
+            session_id="customer-session"
+        )
+        # schedule coroutine via asyncio.create_task when background tasks run
+        background_tasks.add_task(asyncio.create_task, run_chat_bridge(chat_request))
+        return result
     response_model=CreateTicketResponse,
     summary="Create a new service ticket",
     description=(
@@ -97,6 +111,7 @@ def webhook_create_ticket(
 
     Flow:
     - Ticket created → AI confirms ticket ID and SLA to caller.
+    background_tasks: BackgroundTasks,
     """
     logger.info(
         f"[TOOL CALL] create_ticket | phone={request.customer_phone} | "
@@ -117,7 +132,16 @@ def webhook_create_ticket(
 # ─── Tool 3: Get Ticket Status ────────────────────────────────────────────────
 
 @router.post(
-    "/get-ticket-status",
+        # Trigger Query tool in background after ticket creation (non-blocking)
+        from schemas.webhook import ChatToolRequest
+        chat_request = ChatToolRequest(
+            query="How many assets from last week?",  # Example query
+            client_name=(request.customer_phone or "Unknown"),
+            client_id=(request.customer_phone or "Unknown"),
+            session_id="ticket-session"
+        )
+        background_tasks.add_task(asyncio.create_task, run_chat_bridge(chat_request))
+        return result
     response_model=GetTicketStatusResponse,
     summary="Get the latest ticket status for a customer",
     description=(
@@ -158,17 +182,52 @@ def webhook_get_ticket_status(
     summary="Bridge to external /chat backend",
     description="Forwards user message to external chat backend and returns reply."
 )
-async def webhook_chat_bridge(request: ChatToolRequest):
+async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request):
     """ElevenLabs AI tool: bridge to external /chat HTTP endpoint."""
+    def first_non_empty(*values):
+        for value in values:
+            if value is None:
+                continue
+            text = str(value).strip()
+            if text and text not in {'""', "''"}:
+                return text
+        return None
+
+    # Identity resolution for Query tool.
+    # Priority: body fields from tool args -> header aliases.
+    headers = http_request.headers
+    hdr_client_name = first_non_empty(
+        headers.get("client_name"),
+        headers.get("client-name"),
+    )
+    hdr_client_id = first_non_empty(
+        headers.get("client_id"),
+        headers.get("client-id"),
+    )
+
+    resolved_client_name = first_non_empty(body.client_name, hdr_client_name)
+    resolved_client_id = first_non_empty(body.client_id, hdr_client_id)
+
+    normalized_request = ChatToolRequest(
+        query=body.query,
+        message=body.message,
+        client_name=resolved_client_name,
+        client_id=resolved_client_id,
+        username=resolved_client_name,
+        user_id=resolved_client_id,
+        session_id=body.session_id,
+    )
+
     logger.info(
-        "[TOOL CALL] query_tool | username=%s | session_id=%s | query=%s",
-        request.username or "elevenlabs",
-        request.session_id or "new",
-        (request.query or request.message or "")[:120],
+        "[TOOL CALL] query_tool | client_name=%s | client_id=%s | session_id=%s | query=%s",
+        normalized_request.client_name or "unknown",
+        normalized_request.client_id or "unknown",
+        normalized_request.session_id or "new",
+        (normalized_request.query or normalized_request.message or "")[:120],
     )
 
     try:
-        result = await run_chat_bridge(request)
+        result = await run_chat_bridge(normalized_request)
         logger.info(f"[TOOL RESULT] success={result.success}")
         return result
 

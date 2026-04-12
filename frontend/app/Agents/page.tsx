@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
+import { createUserHeader } from "../api/users";
 
 const VoiceWaveform = dynamic(() => import("@/components/VoiceWaveform"), {
   ssr: false,
@@ -52,9 +53,19 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function normalizeClientParam(value: string | null): string {
+  const normalized = String(value ?? "").trim();
+  if (!normalized || normalized === '""' || normalized === "''") {
+    return "";
+  }
+  return normalized;
+}
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const agentId = searchParams.get("agent_id") || "";
+  const clientNameFromUrl = normalizeClientParam(searchParams.get("client_name"));
+  const clientIdFromUrl = normalizeClientParam(searchParams.get("client_id"));
   const userId =
   searchParams.get("user_id") ||
   (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
@@ -63,6 +74,7 @@ function HomeContent() {
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
+  const resolvedClientName = clientNameFromUrl;
 
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
@@ -78,10 +90,23 @@ const agentIdRef = useRef(agentId);
 
   const API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY || "";
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
+  const resolvedClientId = clientIdFromUrl || userId;
+
+  const buildClientHeaders = useCallback(() => {
+    const baseHeaders = createUserHeader(userId);
+    return {
+      ...baseHeaders,
+      ...(resolvedClientId ? { "client_id": resolvedClientId } : {}),
+      ...(resolvedClientName ? { "client_name": resolvedClientName } : {}),
+      ...(resolvedClientId ? { "user_id": resolvedClientId } : {}),
+      ...(resolvedClientName ? { "username": resolvedClientName } : {}),
+    };
+  }, [resolvedClientId, resolvedClientName, userId]);
 
   useEffect(() => {
     agentIdRef.current = agentId;
   }, [agentId]);
+
   // Fetch agent info on load
   useEffect(() => {
     if (!agentId) {
@@ -103,11 +128,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       if (userId) {
         try {
           const agentsRes = await fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-  headers: {
-    "Content-Type": "application/json",
-    "user-id": userId,
-    "ngrok-skip-browser-warning": "true",
-  },
+  headers: buildClientHeaders(),
 });
 
           if (agentsRes.ok) {
@@ -150,7 +171,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
     return () => {
       mounted = false;
     };
-  }, [agentId, API_KEY, BACKEND_URL, userId]);
+  }, [agentId, API_KEY, BACKEND_URL, userId, buildClientHeaders]);
 
   // Duration timer
   useEffect(() => {
@@ -172,10 +193,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
 
     const saveRes = await fetch(`${BACKEND_URL}/conversations/save`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "user-id": userId,
-      },
+      headers: buildClientHeaders(),
       body: JSON.stringify({
         user_id: userId,
         agent_id: currentAgentId,
@@ -212,7 +230,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       console.warn("Failed to save conversation:", e);
       return "failed" as const;
     }
-  }, [agentId, userId]);
+  }, [agentId, userId, BACKEND_URL, buildClientHeaders]);
 
 
   const startCall = useCallback(async () => {
@@ -232,6 +250,11 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       const conversation = await Conversation.startSession({
       agentId,
       connectionType: "websocket",
+      userId: resolvedClientId || userId,
+      dynamicVariables: {
+        ...(resolvedClientName ? { client_name: resolvedClientName } : {}),
+        ...(resolvedClientId ? { client_id: resolvedClientId } : {}),
+      },
       onConnect: ({ conversationId: cId }) => {
           // ✅ FIX: Store in ref to avoid stale closure in onDisconnect
           conversationIdRef.current = cId;
@@ -285,7 +308,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       setStatus("error");
       setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
-  }, [agentId, API_KEY, downloadAllHistory]);
+  }, [agentId, API_KEY, userId, resolvedClientId, resolvedClientName, downloadAllHistory]);
 
   const endCall = useCallback(async () => {
     if (conversationRef.current) {

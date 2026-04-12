@@ -102,20 +102,22 @@ TOOLS = [
                     "type": "string",
                     "description": "User query text to send to the external chat backend."
                 },
-                "username": {
+                "client_name": {
                     "type": "string",
-                    "description": "Required username for upstream chat context."
+                    "description": "Preferred identity field for caller name.",
+                    "dynamic_variable": "client_name"
                 },
-                "user_id": {
+                "client_id": {
                     "type": "string",
-                    "description": "Required user id for upstream chat context."
+                    "description": "Preferred identity field for caller id.",
+                    "dynamic_variable": "client_id"
                 },
                 "session_id": {
                     "type": "string",
                     "description": "Optional session identifier to preserve conversation context."
                 }
             },
-            "required": ["query", "username", "user_id"]
+            "required": ["query"]
         }
     }
 ]
