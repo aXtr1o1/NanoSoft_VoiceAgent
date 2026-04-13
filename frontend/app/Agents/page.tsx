@@ -247,26 +247,27 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       await navigator.mediaDevices.getUserMedia({ audio: true });
 
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
+      alert(`DEBUG:\nclient_name: ${resolvedClientName || "EMPTY"}\nclient_id: ${resolvedClientId || "EMPTY"}\nuser_id: ${userId || "EMPTY"}\nagentId: ${agentId || "EMPTY"}`);
       const conversation = await Conversation.startSession({
-      agentId,
-      connectionType: "websocket",
-      userId: resolvedClientId || userId,
-      dynamicVariables: {
-        ...(resolvedClientName ? { client_name: resolvedClientName } : {}),
-        ...(resolvedClientId ? { client_id: resolvedClientId } : {}),
-      },
-      onConnect: ({ conversationId: cId }) => {
+        agentId,
+        connectionType: "websocket",
+        userId: resolvedClientId || userId,
+        dynamicVariables: {
+  client_name: resolvedClientName || userId || "",
+  client_id:   resolvedClientId  || userId || "",
+  user_id:     userId || "",
+  conversation_id: "",
+},
+        onConnect: ({ conversationId: cId }) => {
           // ✅ FIX: Store in ref to avoid stale closure in onDisconnect
           conversationIdRef.current = cId;
           setConversationId(cId);
           setStatus("active");
           setStatusText("CONNECTED");
         },
-        onDisconnect: async () => {
-      const convId = conversationIdRef.current;
-      const debugAgentId = agentIdRef.current;
-      const debugUserId = userId;
-      alert(`convId: ${convId} | agentId: ${debugAgentId} | userId: ${debugUserId}`);
+       onDisconnect: async (details?: unknown) => {
+  alert(`DISCONNECTED:\n${JSON.stringify(details)}`);
+  const convId = conversationIdRef.current;
       setStatus("ended");
       setStatusText("SESSION ENDED");
           if (timerRef.current) clearInterval(timerRef.current);

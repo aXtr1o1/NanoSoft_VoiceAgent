@@ -80,12 +80,13 @@ class GetTicketStatusResponse(BaseModel):
 
 class ChatToolRequest(BaseModel):
     """Message to forward to external /chat backend."""
-    query: str                          # User query/question (primary input)
-    message: Optional[str] = None      # Backward-compatible alias for older callers
-    username: str                      # Required username/context hint
-    user_id: str                       # Required user id/context hint
-    session_id: Optional[str] = None   # Optional session identifier
-
+    query: Optional[str] = None
+    message: Optional[str] = None
+    client_name: Optional[str] = None
+    client_id: Optional[str] = None
+    username: Optional[str] = None
+    user_id: Optional[str] = None
+    session_id: Optional[str] = None
 
 class ChatToolResponse(BaseModel):
     """Response from external /chat backend."""

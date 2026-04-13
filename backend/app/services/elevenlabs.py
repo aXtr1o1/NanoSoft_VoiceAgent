@@ -92,34 +92,32 @@ TOOLS = [
         }
     },
     {
-        "name": "Query",
-        "description": "Use this for user questions about assets, BDM, PPM, and other general knowledge lookups.",
-        "url": f"{BACKEND_URL}/webhook/chat",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "User query text to send to the external chat backend."
-                },
-                "client_name": {
-                    "type": "string",
-                    "description": "Preferred identity field for caller name.",
-                    "dynamic_variable": "client_name"
-                },
-                "client_id": {
-                    "type": "string",
-                    "description": "Preferred identity field for caller id.",
-                    "dynamic_variable": "client_id"
-                },
-                "session_id": {
-                    "type": "string",
-                    "description": "Optional session identifier to preserve conversation context."
-                }
+    "name": "Query",
+    "description": "Use this for user questions about assets, BDM, PPM, and other general knowledge lookups.",
+    "url": f"{BACKEND_URL}/webhook/chat",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "The caller's exact question to send to the knowledge backend."
             },
-            "required": ["query"]
-        }
+            "client_name": {
+                "type": "string",
+                "dynamic_variable": "client_name"
+            },
+            "client_id": {
+                "type": "string",
+                "dynamic_variable": "client_id"
+            },
+            "session_id": {
+                "type": "string",
+                "dynamic_variable": "conversation_id"
+            }
+        },
+        "required": ["query", "client_name", "client_id", "session_id"]
     }
+}
 ]
 
 
@@ -249,7 +247,14 @@ async def create_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "language": "en"
+                "language": "en",
+                "dynamic_variables": {
+                    "dynamic_variable_placeholders": {
+                        "client_name": "",
+                        "client_id": "",
+                        "conversation_id": ""
+                    }
+                }
             },
             "tts": {
                 "voice_id": voice_id
@@ -265,7 +270,6 @@ async def create_elevenlabs_agent(
             }
         }
     }
-
     logger.debug(f"Tool IDs attached to agent: {tool_ids}")
     logger.debug(f"Webhook base URL: {BACKEND_URL}")
     
@@ -330,9 +334,16 @@ async def update_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "language": "en"
+                "language": "en",
+                "dynamic_variables": {
+                    "dynamic_variable_placeholders": {
+                        "client_name": "",
+                        "client_id": "",
+                        "conversation_id": ""
+                    }
+                }
             },
-            "tts": {
+             "tts": {
                 "voice_id": voice_id
             }
         },

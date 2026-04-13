@@ -186,7 +186,9 @@ function DashboardContent() {
       }
       setIsCallDropdownOpen(false);
 
-      router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`);
+      router.push(
+        `/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}&client_id=${encodeURIComponent(userId)}&client_name=${encodeURIComponent(agent.name)}`
+      );
     };
 
     // LLM modal state

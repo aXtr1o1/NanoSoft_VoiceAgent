@@ -20,6 +20,8 @@ from schemas.webhook import (
     ChatToolRequest, ChatToolResponse,
 )
 from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
+# CHAT_BRIDGE_URL must be the HTTP POST /chat endpoint of Ask-AI
+# Example: http://localhost:8000/chat   or   https://xxxx.ngrok.io/chat
 from logger import get_logger
 
 logger = get_logger("services.webhook")
@@ -64,24 +66,19 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
     resolved_user_id = first_non_empty(request.client_id)
 
     if not resolved_user_name:
-        return ChatToolResponse(success=False, response="client_name is required")
+        resolved_user_name = "poc"
+        logger.warning("[CHAT BRIDGE] client_name missing — using fallback 'guest'")
 
     if not resolved_user_id:
-        return ChatToolResponse(success=False, response="client_id is required")
+        resolved_user_id = "1"
+        logger.warning("[CHAT BRIDGE] client_id missing — using fallback '1'")
 
     session_id = request.session_id or f"elv-{uuid.uuid4().hex[:12]}"
     payload = {
-        "message": query_text,
-
-        "query": query_text,
-        "session_id": session_id,
+        "query":     query_text,
+        "userName":  resolved_user_name,
         "sessionId": session_id,
-        "client_name": resolved_user_name,
-        "client_id": resolved_user_id,
-        "username": resolved_user_name,
-        "user_id": resolved_user_id,
-        "userId": resolved_user_id,
-        "userName": resolved_user_name,
+        "userId":    str(resolved_user_id),
     }
 
     logger.info(
