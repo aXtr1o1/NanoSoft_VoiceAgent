@@ -205,17 +205,10 @@ function DashboardContent() {
     }
     setIsCallDropdownOpen(false);
 
-    router.push(`/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`);
-  };
-
-  const handleLogin = (userData: { userName: string; userId: string }) => {
-    const params = new URLSearchParams();
-    params.set("user_id", userData.userId);
-    params.set("client_name", userData.userName);
-    params.set("client_id", userData.userId);
-    router.push(`/?${params.toString()}`);
-  };
-
+      router.push(
+        `/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}&client_id=${encodeURIComponent(userId)}&client_name=${encodeURIComponent(agent.name)}`
+      );
+    };
 
   // LLM modal state
   const [isLLMModalOpen, setIsLLMModalOpen] = useState(false);

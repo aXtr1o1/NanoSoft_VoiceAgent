@@ -11,12 +11,8 @@ from typing import Optional
 # ─── get_customer_by_phone ────────────────────────────────────────────────────
 
 class GetCustomerRequest(BaseModel):
-    """
-    ElevenLabs sends this when the AI calls get_customer_by_phone tool.
-    The AI passes the phone number collected from the caller.
-    """
-    phone: str                          # Phone number spoken by the caller
-
+    phone: str
+    name: Optional[str] = None    # ← NEW (optional, for updating missing names)
 
 class GetCustomerResponse(BaseModel):
     """
@@ -35,17 +31,15 @@ class GetCustomerResponse(BaseModel):
 # ─── create_ticket ────────────────────────────────────────────────────────────
 
 class CreateTicketRequest(BaseModel):
-    """
-    ElevenLabs sends this when the AI calls create_ticket tool.
-    The AI passes all issue details collected from the conversation.
-    """
-    customer_phone: str                 # Caller's phone number (used to link ticket)
-    issue_type: str                     # HVAC / Electrical / Plumbing / Housekeeping
-    priority: str                       # Emergency / High / Normal / Low
-    building: str                       # Building name confirmed by caller
-    floor: str                          # Floor confirmed by caller
-    spot: Optional[str] = None         # Spot or area confirmed by caller
-
+    customer_phone: str
+    customer_name: Optional[str] = None      # ← NEW
+    customer_email: Optional[str] = None     # ← NEW
+    conversation_id: Optional[str] = None    # ← NEW
+    issue_type: str
+    priority: str
+    building: str
+    floor: str
+    spot: str
 
 class CreateTicketResponse(BaseModel):
     """
@@ -86,12 +80,13 @@ class GetTicketStatusResponse(BaseModel):
 
 class ChatToolRequest(BaseModel):
     """Message to forward to external /chat backend."""
-    query: str                          # User query/question (primary input)
-    message: Optional[str] = None      # Backward-compatible alias for older callers
-    username: str                      # Required username/context hint
-    user_id: str                       # Required user id/context hint
-    session_id: Optional[str] = None   # Optional session identifier
-
+    query: Optional[str] = None
+    message: Optional[str] = None
+    client_name: Optional[str] = None
+    client_id: Optional[str] = None
+    username: Optional[str] = None
+    user_id: Optional[str] = None
+    session_id: Optional[str] = None
 
 class ChatToolResponse(BaseModel):
     """Response from external /chat backend."""
