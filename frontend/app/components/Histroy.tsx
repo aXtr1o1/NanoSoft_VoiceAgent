@@ -268,7 +268,7 @@ function HistoryModal({
     }
 
     let cancelled = false;
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
     queueMicrotask(() => {
       if (!cancelled) {
@@ -747,7 +747,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
     if (agents.length > 0) return;
     if (!userIdForHistory) return;
 
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
     let cancelled = false;
 
     queueMicrotask(() => {

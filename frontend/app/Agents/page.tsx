@@ -53,19 +53,9 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function normalizeClientParam(value: string | null): string {
-  const normalized = String(value ?? "").trim();
-  if (!normalized || normalized === '""' || normalized === "''") {
-    return "";
-  }
-  return normalized;
-}
-
 function HomeContent() {
   const searchParams = useSearchParams();
   const agentId = searchParams.get("agent_id") || "";
-  const clientNameFromUrl = normalizeClientParam(searchParams.get("client_name"));
-  const clientIdFromUrl = normalizeClientParam(searchParams.get("client_id"));
   const userId =
   searchParams.get("user_id") ||
   (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
@@ -74,7 +64,6 @@ function HomeContent() {
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
-  const resolvedClientName = clientNameFromUrl;
 
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
@@ -90,18 +79,11 @@ const agentIdRef = useRef(agentId);
 
   const API_KEY = process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY || "";
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
-  const resolvedClientId = clientIdFromUrl || userId;
 
   const buildClientHeaders = useCallback(() => {
-    const baseHeaders = createUserHeader(userId);
-    return {
-      ...baseHeaders,
-      ...(resolvedClientId ? { "client_id": resolvedClientId } : {}),
-      ...(resolvedClientName ? { "client_name": resolvedClientName } : {}),
-      ...(resolvedClientId ? { "user_id": resolvedClientId } : {}),
-      ...(resolvedClientName ? { "username": resolvedClientName } : {}),
-    };
-  }, [resolvedClientId, resolvedClientName, userId]);
+    // Only include the standard user header
+    return createUserHeader(userId);
+  }, [userId]);
 
   useEffect(() => {
     agentIdRef.current = agentId;
@@ -247,17 +229,16 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       await navigator.mediaDevices.getUserMedia({ audio: true });
 
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
-      alert(`DEBUG:\nclient_name: ${resolvedClientName || "EMPTY"}\nclient_id: ${resolvedClientId || "EMPTY"}\nuser_id: ${userId || "EMPTY"}\nagentId: ${agentId || "EMPTY"}`);
       const conversation = await Conversation.startSession({
         agentId,
         connectionType: "websocket",
-        userId: resolvedClientId || userId,
+        userId: userId,
         dynamicVariables: {
-  client_name: resolvedClientName || userId || "",
-  client_id:   resolvedClientId  || userId || "",
-  user_id:     userId || "",
-  conversation_id: "",
-},
+          user_id: userId || "",
+          client_id: userId || "",
+          client_name: "User", // default fallback since frontend doesn't have the real name yet
+          conversation_id: "",
+        },
         onConnect: ({ conversationId: cId }) => {
           // ✅ FIX: Store in ref to avoid stale closure in onDisconnect
           conversationIdRef.current = cId;
@@ -309,7 +290,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
       setStatus("error");
       setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
-  }, [agentId, API_KEY, userId, resolvedClientId, resolvedClientName, downloadAllHistory]);
+  }, [agentId, API_KEY, userId, downloadAllHistory]);
 
   const endCall = useCallback(async () => {
     if (conversationRef.current) {

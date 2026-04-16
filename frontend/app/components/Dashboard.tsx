@@ -16,14 +16,6 @@ type DashboardProps = {
   deployedBaseUrl: string;
 };
 
-function normalizeClientParam(value: string | null): string {
-  const normalized = String(value ?? "").trim();
-  if (!normalized || normalized === '""' || normalized === "''") {
-    return "";
-  }
-  return normalized;
-}
-
 function resolveBaseUrl(deployedBaseUrl: string): string {
   const fromEnv = (deployedBaseUrl || "").trim().replace(/\/+$/, "");
   if (fromEnv) return fromEnv;
@@ -36,9 +28,7 @@ function resolveBaseUrl(deployedBaseUrl: string): string {
 function buildShareUrl(
   base: string,
   agentId: string,
-  userId: string,
-  clientName: string,
-  clientId: string
+  userId: string
 ): string {
   const safeBase = (base || "").trim().replace(/\/+$/, "");
   if (!safeBase) return "";
@@ -46,8 +36,6 @@ function buildShareUrl(
   const params = new URLSearchParams({
     agent_id: agentId,
     user_id: userId,
-    client_name: clientName,
-    client_id: clientId || userId,
   });
 
   return `${safeBase}/Agents?${params.toString()}`;
@@ -68,17 +56,6 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
   const trafficBars = [30, 48, 42, 62, 70, 58, 76];
   const trafficColors = ["#38bdf8", "#2dd4bf", "#60a5fa", "#818cf8", "#a78bfa", "#22d3ee", "#7dd3fc"];
   const [animateIn, setAnimateIn] = useState(false);
-  const clientNameFromUrl = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    const params = new URL(window.location.href).searchParams;
-    return normalizeClientParam(params.get("client_name"));
-  }, []);
-  const clientIdFromUrl = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    const params = new URL(window.location.href).searchParams;
-    return normalizeClientParam(params.get("client_id"));
-  }, []);
-
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setAnimateIn(true));
     return () => {
@@ -293,9 +270,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
                   const shareUrl = buildShareUrl(
                     resolvedBaseUrl,
                     agent.elevenlabs_agent_id,
-                    agent.user_id,
-                    clientNameFromUrl,
-                    clientIdFromUrl || agent.user_id
+                    agent.user_id
                   );
                   return (
                     <tr key={agent.id} style={{ borderBottom: "1px solid rgba(148, 163, 184, 0.22)", transition: "background 180ms ease" }}>

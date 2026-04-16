@@ -102,11 +102,11 @@ TOOLS = [
                 "type": "string",
                 "description": "The caller's exact question to send to the knowledge backend."
             },
-            "client_name": {
+            "user_name": {
                 "type": "string",
                 "dynamic_variable": "client_name"
             },
-            "client_id": {
+            "user_id": {
                 "type": "string",
                 "dynamic_variable": "client_id"
             },
@@ -115,7 +115,7 @@ TOOLS = [
                 "dynamic_variable": "conversation_id"
             }
         },
-        "required": ["query", "client_name", "client_id", "session_id"]
+        "required": ["query", "user_name", "user_id", "session_id"]
     }
 }
 ]

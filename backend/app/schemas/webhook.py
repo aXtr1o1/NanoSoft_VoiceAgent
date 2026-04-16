@@ -82,11 +82,15 @@ class ChatToolRequest(BaseModel):
     """Message to forward to external /chat backend."""
     query: Optional[str] = None
     message: Optional[str] = None
-    client_name: Optional[str] = None
-    client_id: Optional[str] = None
+    user_name: Optional[str] = None
+    userName: Optional[str] = None
     username: Optional[str] = None
     user_id: Optional[str] = None
+    userId: Optional[str] = None
     session_id: Optional[str] = None
+    sessionId: Optional[str] = None
+    client_name: Optional[str] = None
+    client_id: Optional[str] = None
 
 class ChatToolResponse(BaseModel):
     """Response from external /chat backend."""

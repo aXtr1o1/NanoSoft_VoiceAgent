@@ -9,18 +9,104 @@ interface LoginProps {
 
 export default function Login({ onLogin }: LoginProps) {
   const [username, setUsername] = useState("");
-  const [userId, setUserId] = useState("");
+  // userId is removed; always use DEFAULT_USER_ID
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const VALID_PASSWORD = "password";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !userId.trim()) return;
+    if (!username.trim()) return;
+
+    if (password.trim() !== VALID_PASSWORD) {
+      setError("Password incorrect. Please enter the correct password.");
+      return;
+    }
 
     setIsLoading(true);
-    setTimeout(() => {
-      onLogin({ userName: username, userId: userId });
+    (async () => {
+      let effectiveUserId = "";
+      let usedBackend = "";
+
+      const primary = (process.env.NEXT_PUBLIC_BACKEND_URL || "").trim();
+      const fallback = (process.env.NEXT_PUBLIC_FALLBACK_BACKEND_URL || "").trim();
+      const candidates = [] as string[];
+      if (primary) candidates.push(primary.replace(/\/$/, ""));
+      if (fallback) {
+        const fallbackUrl = fallback.replace(/\/$/, "");
+        if (!candidates.includes(fallbackUrl)) {
+          candidates.push(fallbackUrl);
+        }
+      }
+
+      for (const base of candidates) {
+        try {
+          const resp = await fetch(`${base}/users/login_verification?username=${encodeURIComponent(username)}`, {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
+              "ngrok-skip-browser-warning": "true",
+            },
+          });
+          if (!resp.ok) {
+            // try next candidate
+            continue;
+          }
+          const j = await resp.json();
+          if (j && j.id) {
+            effectiveUserId = j.id;
+            usedBackend = base;
+            break;
+          }
+        } catch (err) {
+          // network error -> try next candidate
+          continue;
+        }
+      }
+
+      if (!effectiveUserId) {
+        setError("Login lookup failed. Check backend connection or username.");
+        setIsLoading(false);
+        return;
+      }
+
+      // proceed with the found user id
+      onLogin({ userName: username, userId: effectiveUserId });
+
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem("ns_user_name", username);
+          localStorage.setItem("ns_user_id", effectiveUserId);
+          sessionStorage.setItem("nanosoft_user_id", effectiveUserId);
+
+          const headers: Record<string, string> = {
+            "Content-Type": "application/json",
+            "user-id": effectiveUserId,
+            "ngrok-skip-browser-warning": "true",
+          };
+
+          (async () => {
+            try {
+              const base = usedBackend || (process.env.NEXT_PUBLIC_BACKEND_URL || "").replace(/\/$/, "");
+              if (base && effectiveUserId) {
+                // Send a one-time request to backend with the headers so server sees the identity
+                await fetch(`${base}/users/${encodeURIComponent(effectiveUserId)}`, {
+                  method: "GET",
+                  headers,
+                });
+              }
+            } catch (err) {
+              // ignore network errors here; this is best-effort
+            }
+          })();
+        } catch (err) {
+          // ignore storage errors
+        }
+      }
+
       setIsLoading(false);
-    }, 800);
+    })();
   };
 
   const fontStack = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
@@ -63,13 +149,16 @@ export default function Login({ onLogin }: LoginProps) {
                   <input
                     type="password"
                     required
-                    value={userId}
-                    onChange={(e) => setUserId(e.target.value)}
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); setError(""); }}
                     className="w-full px-4 py-2.5 bg-white border border-[#e6eef5] rounded-md text-[14px] text-[#111] outline-none transition-all placeholder:text-[#bdbdbd] focus:border-[#0b5cff] focus:ring-4 focus:ring-[#0b5cff]/5"
                     placeholder="••••••••"
                   />
                 </div>
+                {error && <p className="text-sm text-red-600 mt-1">{error}</p>}
               </div>
+
+              {/* User ID input removed — login uses default user id */}
 
               <div className="flex items-center justify-between text-[13px]">
                 <label className="flex items-center gap-2 text-[#666] cursor-pointer">
