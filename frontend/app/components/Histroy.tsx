@@ -68,11 +68,11 @@ interface BackendConversationDetail extends BackendConversation {
 const AGENTS: Agent[] = [];
 
 const AVATAR_COLORS = [
-  { bg: "#E6F1FB", fg: "#185FA5" },
-  { bg: "#E1F5EE", fg: "#0F6E56" },
-  { bg: "#FCEBEB", fg: "#A32D2D" },
-  { bg: "#F3EFFE", fg: "#534AB7" },
-  { bg: "#FAEEDA", fg: "#854F0B" },
+  { bg: "var(--surface)", fg: "var(--fg)" },
+  { bg: "var(--surface-2)", fg: "var(--fg)" },
+  { bg: "var(--surface)", fg: "var(--fg)" },
+  { bg: "var(--surface-2)", fg: "var(--fg)" },
+  { bg: "var(--surface)", fg: "var(--fg)" },
 ];
 
 function initials(name: string): string {
@@ -151,16 +151,16 @@ function estimateTokens(turns: Turn[]): number {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<SessionStatus, { label: string; bg: string; color: string }> = {
-  completed: { label: "Completed", bg: "#EAF3DE", color: "#3B6D11" },
-  escalated: { label: "Escalated", bg: "#FAEEDA", color: "#854F0B" },
-  failed:    { label: "Failed",    bg: "#FCEBEB", color: "#A32D2D" },
-  active:    { label: "Active",    bg: "#E6F1FB", color: "#185FA5" },
+  completed: { label: "Completed", bg: "var(--surface-2)", color: "var(--fg)" },
+  escalated: { label: "Escalated", bg: "var(--surface-2)", color: "var(--fg)" },
+  failed: { label: "Failed", bg: "var(--surface-2)", color: "var(--fg)" },
+  active: { label: "Active", bg: "var(--surface-2)", color: "var(--fg)" },
 };
 
 const DOT_COLOR: Record<TurnRole, string> = {
-  user:  "#378ADD",
-  agent: "#1D9E75",
-  error: "#E24B4A",
+  user: "var(--fg)",
+  agent: "var(--fg)",
+  error: "var(--fg)",
 };
 
 const ROLE_LABEL: Record<TurnRole, string> = {
@@ -218,7 +218,7 @@ function TurnItem({ turn, isLast }: { turn: Turn; isLast: boolean }) {
         display: "flex",
         gap: 12,
         padding: "12px 0",
-        borderBottom: isLast ? "none" : "0.5px solid #f2efe9",
+        borderBottom: isLast ? "none" : "0.5px solid var(--border)",
         position: "relative",
       }}
     >
@@ -227,17 +227,17 @@ function TurnItem({ turn, isLast }: { turn: Turn; isLast: boolean }) {
       </div>
 
       {!isLast && (
-        <div style={{ position: "absolute", left: 3, top: 22, bottom: -12, width: 1, background: "#ebe8e2" }} />
+        <div style={{ position: "absolute", left: 3, top: 22, bottom: -12, width: 1, background: "var(--border)" }} />
       )}
 
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase" as const, letterSpacing: "0.06em", color: "#b4b2a9", marginBottom: 4 }}>
+        <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase" as const, letterSpacing: "0.06em", color: "var(--muted-2)", marginBottom: 4 }}>
           {ROLE_LABEL[turn.role]}
         </div>
-        <div style={{ fontSize: 13, color: turn.role === "error" ? "#A32D2D" : "#2c2c2a", lineHeight: 1.6 }}>
+        <div style={{ fontSize: 13, color: turn.role === "error" ? "#ff5555" : "var(--fg)", lineHeight: 1.6 }}>
           {turn.text}
         </div>
-        <div style={{ fontSize: 10, color: "#c2c0b6", marginTop: 4 }}>{turn.timestamp}</div>
+        <div style={{ fontSize: 10, color: "var(--muted-2)", marginTop: 4 }}>{turn.timestamp}</div>
       </div>
     </div>
   );
@@ -310,7 +310,7 @@ function HistoryModal({
       onClick={onClose}
       style={{
         position: "fixed", inset: 0,
-        background: "rgba(28,26,22,0.38)",
+        background: "rgba(0,0,0,0.65)",
         display: "flex", alignItems: "center", justifyContent: "center",
         zIndex: 1000, padding: 20,
       }}
@@ -318,19 +318,19 @@ function HistoryModal({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: "#ffffff",
+          background: "var(--bg)",
           borderRadius: 14,
-          border: "0.5px solid #dedad2",
+          border: "1px solid var(--border)",
           width: "100%", maxWidth: 500,
           maxHeight: "78vh",
           display: "flex", flexDirection: "column",
           overflow: "hidden",
-          boxShadow: "0 12px 40px rgba(0,0,0,0.13)",
+          boxShadow: "var(--shadow)",
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
         {/* Modal header */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderBottom: "0.5px solid #ede9e2", flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
           <div
             style={{
               width: 36, height: 36, borderRadius: "50%",
@@ -343,10 +343,10 @@ function HistoryModal({
           </div>
 
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#1a1a18" }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>
               {agent.name}
             </div>
-            <div style={{ fontSize: 11, color: "#888780", marginTop: 2 }}>
+            <div style={{ fontSize: 11, color: "var(--muted-2)", marginTop: 2 }}>
               {session.sessionRef} · {session.time}
             </div>
           </div>
@@ -359,8 +359,8 @@ function HistoryModal({
             onClick={onClose}
             style={{
               width: 28, height: 28, borderRadius: "50%",
-              border: "0.5px solid #dedad2", background: "#f7f5f0",
-              color: "#888780", display: "flex", alignItems: "center",
+              border: "1px solid var(--border)", background: "var(--surface-2)",
+              color: "var(--muted)", display: "flex", alignItems: "center",
               justifyContent: "center", cursor: "pointer", flexShrink: 0, padding: 0,
             }}
           >
@@ -369,7 +369,7 @@ function HistoryModal({
         </div>
 
         {/* Tabs */}
-        <div style={{ display: "flex", gap: 8, padding: "10px 16px 8px", borderBottom: "0.5px solid #ede9e2", flexShrink: 0 }}>
+        <div style={{ display: "flex", gap: 8, padding: "10px 16px 8px", borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
           {[
             { key: "transcripts", label: "Transcripts" },
             { key: "data", label: "Data Collected" },
@@ -381,9 +381,9 @@ function HistoryModal({
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key as "transcripts" | "data" | "More")}
                 style={{
-                  border: "0.5px solid #dedad2",
-                  background: isActive ? "#f0ece4" : "#ffffff",
-                  color: isActive ? "#2c2c2a" : "#888780",
+                  border: "1px solid var(--border)",
+                  background: isActive ? "var(--surface-2)" : "transparent",
+                  color: isActive ? "var(--fg)" : "var(--muted-2)",
                   borderRadius: 999,
                   padding: "5px 10px",
                   fontSize: 11,
@@ -410,19 +410,19 @@ function HistoryModal({
           {activeTab === "data" && (
             <div style={{ paddingTop: 8 }}>
               {isDataLoading && (
-                <div style={{ fontSize: 12, color: "#888780", padding: "8px 0" }}>
+                <div style={{ fontSize: 12, color: "var(--muted-2)", padding: "8px 0" }}>
                   Loading collected data...
                 </div>
               )}
 
               {!isDataLoading && !!dataError && (
-                <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 0" }}>
+                <div style={{ fontSize: 12, color: "#ff5555", padding: "8px 0" }}>
                   {dataError}
                 </div>
               )}
 
               {!isDataLoading && !dataError && dataCollection.length === 0 && (
-                <div style={{ fontSize: 12, color: "#888780", padding: "8px 0" }}>
+                <div style={{ fontSize: 12, color: "var(--muted-2)", padding: "8px 0" }}>
                   No data collected for this session.
                 </div>
               )}
@@ -433,16 +433,16 @@ function HistoryModal({
                     <div
                       key={`${item.field_name}-${idx}`}
                       style={{
-                        border: "0.5px solid #ede9e2",
+                        border: "1px solid var(--border)",
                         borderRadius: 8,
                         padding: "9px 10px",
-                        background: "#faf9f7",
+                        background: "var(--surface)",
                       }}
                     >
-                      <div style={{ fontSize: 10, color: "#b4b2a9", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 3 }}>
+                      <div style={{ fontSize: 10, color: "var(--muted-2)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 3 }}>
                         {item.field_name}
                       </div>
-                      <div style={{ fontSize: 12, color: "#2c2c2a" }}>
+                      <div style={{ fontSize: 12, color: "var(--fg)" }}>
                         {item.field_value && String(item.field_value).trim() ? item.field_value : "(empty)"}
                       </div>
                     </div>
@@ -465,16 +465,16 @@ function HistoryModal({
                 <div
                   key={metric.label}
                   style={{
-                    border: "0.5px solid #ede9e2",
+                    border: "1px solid var(--border)",
                     borderRadius: 8,
                     padding: "9px 10px",
-                    background: "#faf9f7",
+                    background: "var(--surface)",
                   }}
                 >
-                  <div style={{ fontSize: 10, color: "#b4b2a9", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>
+                  <div style={{ fontSize: 10, color: "var(--muted-2)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>
                     {metric.label}
                   </div>
-                  <div style={{ fontSize: 12, color: "#2c2c2a", fontWeight: 600 }}>
+                  <div style={{ fontSize: 12, color: "var(--fg)", fontWeight: 600 }}>
                     {metric.value}
                   </div>
                 </div>
@@ -502,18 +502,18 @@ function SessionRow({
   const status = STATUS_CONFIG[session.status];
 
   return (
-    <div style={{ position: "relative", borderTop: "0.5px solid #f0ede6" }}>
+    <div style={{ position: "relative", borderTop: "1px solid var(--border)" }}>
       <div
         role="button"
         tabIndex={0}
         onClick={onClick}
         onKeyDown={(e) => e.key === "Enter" && onClick()}
-        onMouseEnter={(e) => (e.currentTarget.style.background = "#f7f5f1")}
-        onMouseLeave={(e) => (e.currentTarget.style.background = "#faf9f7")}
+        onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2)")}
+        onMouseLeave={(e) => (e.currentTarget.style.background = "var(--surface)")}
         style={{
           display: "flex", alignItems: "center", gap: 10,
           padding: "9px 14px 9px 40px",
-          background: "#faf9f7",
+          background: "var(--surface)",
           cursor: "pointer", userSelect: "none",
           transition: "background 0.1s",
         }}
@@ -522,7 +522,7 @@ function SessionRow({
         <div
           style={{
             width: 18, height: 18, borderRadius: "50%",
-            background: "#eae8e2", color: "#888780",
+            background: "var(--surface-2)", color: "var(--muted-2)",
             display: "flex", alignItems: "center", justifyContent: "center",
             fontSize: 10, fontWeight: 600, flexShrink: 0,
           }}
@@ -532,10 +532,10 @@ function SessionRow({
 
         {/* Session ref */}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, color: "#2c2c2a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          <div style={{ fontSize: 12, fontWeight: 500, color: "var(--fg)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {session.sessionRef}
           </div>
-          <div style={{ fontSize: 10, color: "#b4b2a9", marginTop: 1 }}>
+          <div style={{ fontSize: 10, color: "var(--muted-2)", marginTop: 1 }}>
             {session.time} · {session.turns.length} turns · {session.tokens} tokens
           </div>
         </div>
@@ -584,8 +584,8 @@ function AgentCard({
     <div
       style={{
         position: "relative",
-        background: "#ffffff",
-        border: "0.5px solid #dedad2",
+        background: "var(--bg)",
+        border: "1px solid var(--border)",
         borderRadius: 11,
         overflow: "hidden",
         fontFamily: "system-ui, -apple-system, sans-serif",
@@ -597,15 +597,15 @@ function AgentCard({
         tabIndex={0}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => e.key === "Enter" && setOpen((o) => !o)}
-        onMouseEnter={(e) => (e.currentTarget.style.background = "#faf9f7")}
-        onMouseLeave={(e) => (e.currentTarget.style.background = "#ffffff")}
+        onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface)")}
+        onMouseLeave={(e) => (e.currentTarget.style.background = "var(--bg)")}
         style={{
           display: "flex", alignItems: "center", gap: 10,
           padding: "12px 14px",
           cursor: "pointer", userSelect: "none",
-          background: "#ffffff",
+          background: "var(--bg)",
           transition: "background 0.12s",
-          borderBottom: open ? "0.5px solid #ede9e2" : "none",
+          borderBottom: open ? "1px solid var(--border)" : "none",
         }}
       >
         {/* Avatar */}
@@ -622,16 +622,16 @@ function AgentCard({
 
         {/* Meta */}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "#1a1a18" }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>
             {agent.name}
           </div>
-          <div style={{ fontSize: 11, color: "#888780", marginTop: 2 }}>
+          <div style={{ fontSize: 11, color: "var(--muted-2)", marginTop: 2 }}>
             {agent.sessions.length} session{agent.sessions.length !== 1 ? "s" : ""} · {totalTokens} tokens
           </div>
         </div>
 
         {/* Completed pill */}
-        <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: "#EAF3DE", color: "#3B6D11", flexShrink: 0 }}>
+        <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20, background: "var(--surface-2)", color: "var(--muted)", flexShrink: 0 }}>
           {completedCount}/{agent.sessions.length} done
         </span>
 
@@ -639,12 +639,12 @@ function AgentCard({
         {open && (
           <button
             onClick={handleDotsClick}
-            onMouseEnter={(e) => (e.currentTarget.style.background = "#eae8e2")}
+            onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2)")}
             onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
             style={{
               width: 26, height: 26, borderRadius: 6,
               border: "none", background: "transparent",
-              color: "#b4b2a9",
+              color: "var(--muted-2)",
               display: "flex", alignItems: "center", justifyContent: "center",
               cursor: "pointer", flexShrink: 0,
               transition: "background 0.1s",
@@ -669,10 +669,10 @@ function AgentCard({
           <div
             style={{
               position: "absolute", right: 14, top: 52,
-              background: "#ffffff",
-              border: "0.5px solid #dedad2",
+              background: "var(--bg)",
+              border: "1px solid var(--border)",
               borderRadius: 8,
-              boxShadow: "0 4px 16px rgba(0,0,0,0.10)",
+              boxShadow: "var(--shadow)",
               minWidth: 160,
               zIndex: 100,
               overflow: "hidden",
@@ -685,16 +685,16 @@ function AgentCard({
                 role="button"
                 tabIndex={0}
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(false); }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = item.danger ? "#fff5f5" : "#faf9f7")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "#ffffff")}
+                onMouseEnter={(e) => (e.currentTarget.style.background = item.danger ? "rgba(255,85,85,0.12)" : "var(--surface)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "var(--bg)")}
                 style={{
                   display: "flex", alignItems: "center", gap: 8,
                   padding: "8px 12px",
                   fontSize: 12, fontWeight: 500,
-                  color: item.danger ? "#A32D2D" : "#2c2c2a",
+                  color: item.danger ? "#ff5555" : "var(--fg)",
                   cursor: "pointer",
-                  background: "#ffffff",
-                  borderTop: i === AGENT_MENU_ITEMS.length - 1 ? "0.5px solid #f0ede6" : "none",
+                  background: "var(--bg)",
+                  borderTop: i === AGENT_MENU_ITEMS.length - 1 ? "1px solid var(--border)" : "none",
                   transition: "background 0.1s",
                   userSelect: "none",
                 }}
@@ -846,24 +846,24 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
 
   return (
     <div style={{ padding: "16px 0", display: "flex", flexDirection: "column", gap: 8, fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      <div style={{ fontSize: 11, fontWeight: 600, color: "#b4b2a9", letterSpacing: "0.07em", textTransform: "uppercase", paddingBottom: 6 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, color: "var(--muted-2)", letterSpacing: "0.07em", textTransform: "uppercase", paddingBottom: 6 }}>
         Agent history — {displayAgents.length} agent{displayAgents.length !== 1 ? "s" : ""}
       </div>
 
       {isLoading && (
-        <div style={{ fontSize: 12, color: "#888780", padding: "8px 4px" }}>
+        <div style={{ fontSize: 12, color: "var(--muted-2)", padding: "8px 4px" }}>
           Loading history...
         </div>
       )}
 
       {!isLoading && !userIdForHistory && (
-        <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 4px" }}>
+        <div style={{ fontSize: 12, color: "#ff5555", padding: "8px 4px" }}>
           Missing user id.
         </div>
       )}
 
       {!isLoading && !!userIdForHistory && loadError && (
-        <div style={{ fontSize: 12, color: "#A32D2D", padding: "8px 4px" }}>
+        <div style={{ fontSize: 12, color: "#ff5555", padding: "8px 4px" }}>
           {loadError}
         </div>
       )}
@@ -877,7 +877,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
       ))}
 
       {!isLoading && !loadError && displayAgents.length === 0 && (
-        <div style={{ fontSize: 12, color: "#888780", padding: "8px 4px" }}>
+        <div style={{ fontSize: 12, color: "var(--muted-2)", padding: "8px 4px" }}>
           No conversation history found.
         </div>
       )}

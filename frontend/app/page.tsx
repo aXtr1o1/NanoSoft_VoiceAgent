@@ -215,7 +215,7 @@ function DashboardContent() {
     const [similarity, setSimilarity] = useState(0.8);
 
     // Theme (light/dark)
-    const [theme, setTheme] = useState<'light'|'dark'>('light');
+    const [theme, setTheme] = useState<'light'|'dark'>('dark');
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [popupMessage, setPopupMessage] = useState("");
     const [isPopupOpen, setIsPopupOpen] = useState(false);
@@ -235,8 +235,8 @@ function DashboardContent() {
         document.body.classList.add(t === 'dark' ? 'theme-dark' : 'theme-light');
         setTheme(t);
         console.log('applyTheme -> applied', t);
-      } catch (e) {
-        console.warn('applyTheme failed', e);
+      } catch {
+        console.warn("applyTheme failed");
       }
     };
 
@@ -250,7 +250,7 @@ function DashboardContent() {
       if (typeof window === 'undefined') return;
       const t = localStorage.getItem('ns_theme');
       if (t === 'dark' || t === 'light') applyTheme(t as 'light'|'dark');
-      else applyTheme('light');
+      else applyTheme('dark');
     }, []);
 
     useEffect(() => {
@@ -447,8 +447,8 @@ function DashboardContent() {
 
         // Redirect to Dashboard and include user identity so Dashboard can load agents
         router.replace(`/?user_id=${encodeURIComponent(u)}`);
-      } catch (e) {
-        console.warn('handleLogin failed', e);
+      } catch {
+        console.warn("handleLogin failed");
       }
     };
 
@@ -539,7 +539,7 @@ function DashboardContent() {
               alignItems: 'center',
               gap: 12,
               padding: '12px 14px',
-              borderTop: '0.5px solid #ecebea',
+              borderTop: '1px solid var(--border)',
               position: 'sticky',
               bottom: 12,
               background: 'transparent',
@@ -550,8 +550,8 @@ function DashboardContent() {
                 width: 40,
                 height: 40,
                 borderRadius: '50%',
-                background: '#111827',
-                color: '#ffffff',
+                background: 'var(--surface-2)',
+                color: 'var(--fg)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -562,20 +562,17 @@ function DashboardContent() {
               N
             </div>
 
-            {/* static labels removed; menu lives in dropup */}
-
-            <div style={{ width: 8 }} />
-
             <button
               aria-label="Open profile"
               title="Open profile"
               className="settings"
               onClick={() => setProfileMenuOpen((s) => !s)}
               style={{
+                marginLeft: 'auto',
                 border: 'none',
                 background: 'transparent',
                 cursor: 'pointer',
-                color: '#6b7280',
+                color: 'var(--muted-2)',
                 padding: 6,
                 flexShrink: 0,
                 display: 'flex',
@@ -595,7 +592,17 @@ function DashboardContent() {
             <>
               <div onClick={() => setProfileMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
               <div style={{ position: 'absolute', right: 12, bottom: 62, zIndex: 100 }}>
-                <div style={{ minWidth: 180, background: '#ffffff', border: '0.5px solid #dedad2', borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.12)', overflow: 'hidden', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+                <div
+                  className="panel"
+                  style={{
+                    minWidth: 200,
+                    padding: 8,
+                    borderRadius: 14,
+                    boxShadow: 'var(--shadow)',
+                    overflow: 'hidden',
+                    fontFamily: 'system-ui, -apple-system, sans-serif',
+                  }}
+                >
                   <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>profile</button>
                   <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>settings</button>
                   <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>Manage Account</button>
@@ -605,7 +612,7 @@ function DashboardContent() {
                         sessionStorage.removeItem('nanosoft_user_id');
                         localStorage.removeItem('ns_user_id');
                         localStorage.removeItem('ns_user_name');
-                      } catch (e) { }
+                      } catch { }
                       setProfileMenuOpen(false);
                       router.push('/login');
                     }}
@@ -637,18 +644,18 @@ function DashboardContent() {
                 minWidth: 260,
                 maxHeight: 300,
                 overflowY: 'auto',
-                background: '#fff',
-                border: '1px solid #e5e7eb',
-                borderRadius: 8,
-                boxShadow: '0 12px 28px rgba(0,0,0,0.12)',
+                background: 'var(--bg)',
+                border: '1px solid var(--border)',
+                borderRadius: 14,
+                boxShadow: 'var(--shadow)',
                 zIndex: 130,
                 padding: 8,
               }}
             >
               {isDbAgentsLoading ? (
-                <div style={{ padding: '10px 12px', color: '#6b7280', fontSize: 13 }}>Loading agents...</div>
+                <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>Loading agents...</div>
               ) : dbAgents.length === 0 ? (
-                <div style={{ padding: '10px 12px', color: '#6b7280', fontSize: 13 }}>No agents found for this user.</div>
+                <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>No agents found for this user.</div>
               ) : (
                 dbAgents.map((agent) => (
                   <button
@@ -659,7 +666,7 @@ function DashboardContent() {
                       textAlign: 'left',
                       padding: '10px 12px',
                       border: 'none',
-                      borderRadius: 6,
+                      borderRadius: 12,
                       background: 'transparent',
                       cursor: 'pointer',
                       fontSize: 13,
@@ -696,10 +703,10 @@ function DashboardContent() {
                       <div style={{fontSize:13,fontWeight:700,marginBottom:8,color:'#111827'}}>Custom</div>
                       <div style={{display:'flex',flexDirection:'column',gap:8}}>
                         {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
-                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px',borderRadius:8,border:'1px solid #eef2f5'}}>
+                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px',borderRadius:8,border:'1px solid var(--border)'}}>
                             <div>
                               <div style={{fontWeight:600}}>{m.name}</div>
-                              <div style={{fontSize:12,color:'#6b7280'}}>{m.desc || 'Custom model'}</div>
+                              <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc || 'Custom model'}</div>
                             </div>
                             <div style={{display:'flex',alignItems:'center',gap:12}}>
                               <button onClick={() => { setSelectedLLM(m.name); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
@@ -753,7 +760,7 @@ function DashboardContent() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <div style={{ fontWeight: 600 }}>{selectedLLM}</div>
-                  <div style={{ fontSize: 12, color: '#6b7280' }}>Primary</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Primary</div>
                 </div>
                 <div>
                   <button className="contact-sales" onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>Change</button>
@@ -771,7 +778,7 @@ function DashboardContent() {
                   <div style={{ fontWeight: 600 }}>
                     {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
                   </div>
-                  <div style={{ fontSize: 12, color: "#6b7280" }}>
+                  <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
                     {selectedVoice?.category || "Primary"}
                   </div>
                 </div>
@@ -823,9 +830,9 @@ function DashboardContent() {
               <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {isKnowledgeBasesLoading ? (
-                  <div style={{ color: "#6b7280", fontSize: 13 }}>Loading knowledge bases...</div>
+                  <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading knowledge bases...</div>
                 ) : knowledgeBases.length === 0 ? (
-                  <div style={{ color: "#6b7280", fontSize: 13 }}>No knowledge bases found for this user.</div>
+                  <div style={{ color: "var(--muted-2)", fontSize: 13 }}>No knowledge bases found for this user.</div>
                 ) : (
                   <>
                     {selectedKnowledgeBaseIds.length > 0 ? (
@@ -843,8 +850,8 @@ function DashboardContent() {
                                 gap: 8,
                                 padding: "6px 10px",
                                 borderRadius: 999,
-                                border: "1px solid #d1d5db",
-                                background: "#f8fafc",
+                                border: "1px solid var(--border)",
+                                background: "var(--surface-2)",
                                 fontSize: 12,
                               }}
                             >
@@ -858,7 +865,7 @@ function DashboardContent() {
                                 style={{
                                   border: "none",
                                   background: "transparent",
-                                  color: "#6b7280",
+                                  color: "var(--muted-2)",
                                   cursor: "pointer",
                                   fontSize: 14,
                                   lineHeight: 1,
@@ -892,8 +899,8 @@ function DashboardContent() {
                               textAlign: "left",
                               padding: "10px 12px",
                               borderRadius: 10,
-                              border: isSelected ? "1px solid #111" : "1px solid #e5e7eb",
-                              background: isSelected ? "#f8fafc" : "#fff",
+                              border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
+                              background: isSelected ? "var(--surface-2)" : "var(--surface)",
                               fontSize: 14,
                               cursor: "pointer",
                               display: "flex",
@@ -903,7 +910,7 @@ function DashboardContent() {
                             }}
                           >
                             <span>{kb.name}</span>
-                            <span style={{ fontSize: 12, color: isSelected ? "#111" : "#6b7280" }}>
+                            <span style={{ fontSize: 12, color: isSelected ? "var(--fg)" : "var(--muted-2)" }}>
                               {isSelected ? "Selected" : "Select"}
                             </span>
                           </button>
@@ -913,7 +920,7 @@ function DashboardContent() {
                   </>
                 )}
               </div>
-              <div style={{ marginTop: 10, fontSize: 12, color: "#6b7280" }}>
+              <div style={{ marginTop: 10, fontSize: 12, color: "var(--muted-2)" }}>
                 Selected knowledge bases: {selectedKnowledgeBaseIds.length}
               </div>
             </div>
@@ -968,7 +975,7 @@ function DashboardContent() {
 
             {showModelList ? (
               <div style={{display:'flex',flexDirection:'column',gap:12}}>
-                <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search LLM" style={{width:'100%',padding:10,borderRadius:8,border:'1px solid #e6eef9'}} />
+                <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search LLM" style={{width:'100%',padding:10,borderRadius:8,border:'1px solid var(--border)'}} />
                 <div style={{overflowY:'auto',maxHeight:340,paddingRight:8}}>
                   {modelGroups.map(g=>{
                     const filtered = g.models.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase()) || (m.desc||'').toLowerCase().includes(modelSearch.toLowerCase()));
@@ -978,13 +985,13 @@ function DashboardContent() {
                         <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>{g.group}</div>
                         <div style={{display:'flex',flexDirection:'column',gap:8}}>
                           {filtered.map(m=> (
-                            <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid #eef2f5'}}>
+                            <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid var(--border)'}}>
                               <div>
                                 <div style={{fontWeight:600}}>{m.name}</div>
-                                <div style={{fontSize:12,color:'#6b7280'}}>{m.desc}</div>
+                                <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc}</div>
                               </div>
                               <div style={{display:'flex',alignItems:'center',gap:8}}>
-                                <div style={{textAlign:'right',fontSize:12,color:'#9ca3af'}}>
+                                <div style={{textAlign:'right',fontSize:12,color:'var(--muted-2)'}}>
                                   <div>{m.latency}</div>
                                   <div>{m.price}</div>
                                 </div>
@@ -1002,10 +1009,10 @@ function DashboardContent() {
                       <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Custom</div>
                       <div style={{display:'flex',flexDirection:'column',gap:8}}>
                         {customModels.filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=> (
-                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid #eef2f5'}}>
+                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid var(--border)'}}>
                             <div>
                               <div style={{fontWeight:600}}>{m.name}</div>
-                              <div style={{fontSize:12,color:'#6b7280'}}>{m.desc || 'Custom model'}</div>
+                              <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc || 'Custom model'}</div>
                             </div>
                             <button className="contact-sales" onClick={() => { setSelectedLLM(m.name); handleSelectLLM(m.name); setShowModelList(false); }}>Choose</button>
                           </div>
@@ -1016,7 +1023,7 @@ function DashboardContent() {
                 </div>
 
                 <div style={{display:'flex',gap:8,alignItems:'center'}}>
-                  <input value={newModelName} onChange={(e)=>setNewModelName(e.target.value)} placeholder="Add custom model name" style={{flex:1,padding:8,borderRadius:8,border:'1px solid #e6eef9'}} />
+                  <input value={newModelName} onChange={(e)=>setNewModelName(e.target.value)} placeholder="Add custom model name" style={{flex:1,padding:8,borderRadius:8,border:'1px solid var(--border)'}} />
                   <button className="contact-sales" onClick={() => {
                     const name = newModelName.trim(); if (!name) return; const id = `custom-${Date.now()}`;
                     setCustomModels(prev=>[{id,name,desc:'User added',latency:'-',price:'-'},...prev]); setNewModelName('');
@@ -1027,8 +1034,8 @@ function DashboardContent() {
               <div style={{borderTop:'1px solid #eef2f5',paddingTop:12}}>
                 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
                   <div>
-                    <div style={{fontWeight:600}}>{selectedLLM} <span style={{fontSize:12,color:'#6b7280',marginLeft:8}}>Primary</span></div>
-                    <div style={{fontSize:12,color:'#6b7280'}}>Configure how backup LLMs are used when the primary LLM fails.</div>
+                    <div style={{fontWeight:600}}>{selectedLLM} <span style={{fontSize:12,color:'var(--muted-2)',marginLeft:8}}>Primary</span></div>
+                    <div style={{fontSize:12,color:'var(--muted-2)'}}>Configure how backup LLMs are used when the primary LLM fails.</div>
                   </div>
                   <div>
                     <button className="contact-sales" onClick={() => { setShowModelList(true); setModelSearch(''); }}>Change</button>
@@ -1036,21 +1043,21 @@ function DashboardContent() {
                 </div>
 
                 <div style={{marginTop:12}}>
-                  <label style={{display:'block',marginBottom:6,color:'#6b7280'}}>Temperature</label>
+                  <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Temperature</label>
                   <input type="range" min={0} max={1} step={0.01} value={temperature} onChange={(e)=>setTemperature(parseFloat(e.target.value))} style={{width:'100%'}} />
-                  <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#9ca3af'}}><span>More deterministic</span><span>More expressive</span></div>
+                  <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>More deterministic</span><span>More expressive</span></div>
                 </div>
 
                 <div style={{display:'flex',alignItems:'center',gap:12,marginTop:12}}>
                   <label style={{fontSize:13}}>Thinking Budget</label>
                   <input type="checkbox" checked={thinkingBudget} onChange={(e)=>setThinkingBudget(e.target.checked)} />
-                  <div style={{fontSize:12,color:'#6b7280'}}>Control internal reasoning tokens</div>
+                  <div style={{fontSize:12,color:'var(--muted-2)'}}>Control internal reasoning tokens</div>
                 </div>
 
                 <div style={{marginTop:12}}>
-                  <label style={{display:'block',fontSize:13,color:'#6b7280'}}>Limit token usage</label>
-                  <input type="number" value={tokenLimit} onChange={(e)=>setTokenLimit(Number(e.target.value))} style={{width:120,padding:8,borderRadius:6,border:'1px solid #e6eef9'}} />
-                  <div style={{fontSize:12,color:'#9ca3af',marginTop:6}}>The maximum number of tokens the LLM can predict. -1 means no limit.</div>
+                  <label style={{display:'block',fontSize:13,color:'var(--muted-2)'}}>Limit token usage</label>
+                  <input type="number" value={tokenLimit} onChange={(e)=>setTokenLimit(Number(e.target.value))} style={{width:120,padding:8,borderRadius:6,border:'1px solid var(--border)'}} />
+                  <div style={{fontSize:12,color:'var(--muted-2)',marginTop:6}}>The maximum number of tokens the LLM can predict. -1 means no limit.</div>
                 </div>
 
                 <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
@@ -1074,36 +1081,36 @@ function DashboardContent() {
             <div style={{marginTop:8}}>
               <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Voice</div>
               <div style={{marginBottom:12}}>
-                <select value={selectedVoiceId} onChange={(e)=>setSelectedVoiceId(e.target.value)} style={{width:'100%',padding:12,borderRadius:8,border:'1px solid #eef2f5'}}>
+                <select value={selectedVoiceId} onChange={(e)=>setSelectedVoiceId(e.target.value)} style={{width:'100%',padding:12,borderRadius:8,border:'1px solid var(--border)',background:'rgba(255,255,255,0.05)',color:'var(--fg)',colorScheme:'dark'}}>
                   {voices.map((v) => (
                     <option key={v.voice_id} value={v.voice_id}>{v.name}</option>
                   ))}
                 </select>
               </div>
 
-              <label style={{display:'block',fontSize:13,color:'#6b7280',marginBottom:6}}>TTS model family</label>
-              <select value={voiceTTSFamily} onChange={(e)=>setVoiceTTSFamily(e.target.value)} style={{width:'100%',padding:8,borderRadius:8,border:'1px solid #e6eef9',marginBottom:12}}>
+              <label style={{display:'block',fontSize:13,color:'var(--muted-2)',marginBottom:6}}>TTS model family</label>
+              <select value={voiceTTSFamily} onChange={(e)=>setVoiceTTSFamily(e.target.value)} style={{width:'100%',padding:8,borderRadius:8,border:'1px solid var(--border)',background:'rgba(255,255,255,0.05)',color:'var(--fg)',colorScheme:'dark',marginBottom:12}}>
                 <option>Flash</option>
                 <option>Standard</option>
                 <option>Neural</option>
               </select>
 
               <div style={{marginTop:8}}>
-                <label style={{display:'block',marginBottom:6,color:'#6b7280'}}>Stability</label>
+                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Stability</label>
                 <input type="range" min={0} max={1} step={0.01} value={stability} onChange={(e)=>setStability(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#9ca3af'}}><span>More expressive</span><span>More consistent</span></div>
+                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>More expressive</span><span>More consistent</span></div>
               </div>
 
               <div style={{marginTop:12}}>
-                <label style={{display:'block',marginBottom:6,color:'#6b7280'}}>Speed</label>
+                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Speed</label>
                 <input type="range" min={0} max={1} step={0.01} value={speed} onChange={(e)=>setSpeed(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#9ca3af'}}><span>Slower</span><span>Faster</span></div>
+                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>Slower</span><span>Faster</span></div>
               </div>
 
               <div style={{marginTop:12}}>
-                <label style={{display:'block',marginBottom:6,color:'#6b7280'}}>Similarity</label>
+                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Similarity</label>
                 <input type="range" min={0} max={1} step={0.01} value={similarity} onChange={(e)=>setSimilarity(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'#9ca3af'}}><span>Low</span><span>High</span></div>
+                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>Low</span><span>High</span></div>
               </div>
 
               <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
@@ -1120,25 +1127,25 @@ function DashboardContent() {
           <div
             style={{
               width: 'min(520px, 92vw)',
-              background: '#24171d',
-              border: '1px solid rgba(255, 196, 214, 0.28)',
+              background: 'var(--bg)',
+              border: '1px solid var(--border)',
               borderRadius: 16,
               padding: '18px 20px',
-              color: '#fff6f8',
-              boxShadow: '0 14px 34px rgba(0,0,0,0.36)',
+              color: 'var(--fg)',
+              boxShadow: 'var(--shadow)',
               fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
             }}
           >
             <div style={{fontSize: 22, fontWeight: 600, marginBottom: 8}}>Message</div>
-            <div style={{fontSize: 15, color: '#f5dce4', lineHeight: 1.5}}>{popupMessage}</div>
+            <div style={{fontSize: 15, color: 'var(--muted)', lineHeight: 1.5}}>{popupMessage}</div>
             <div style={{display:'flex',justifyContent:'flex-end',marginTop:16}}>
               <button
                 type="button"
                 onClick={() => setIsPopupOpen(false)}
                 style={{
-                  border: '1px solid #ffd1e0',
-                  background: '#f7b7cc',
-                  color: '#2b1520',
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-2)',
+                  color: 'var(--fg)',
                   borderRadius: 999,
                   padding: '8px 18px',
                   fontSize: 14,
@@ -1163,3 +1170,4 @@ export default function Dashboard() {
     </Suspense>
   );
 }
+

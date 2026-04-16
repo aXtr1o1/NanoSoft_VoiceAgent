@@ -19,7 +19,7 @@ logger = get_logger("main")
 # ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
 Base.metadata.create_all(bind=engine)
-logger.info("Database tables ready ✅")
+logger.info("Database tables ready")
 
 # ─── FastAPI App ───────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -54,8 +54,8 @@ app.include_router(knowledge_base.router)
 # These endpoints are called by ElevenLabs during live voice conversations
 app.include_router(webhook.router)
 
-logger.info("All routers registered ✅")
-logger.info("Webhook endpoints active at /webhook/* ✅")
+logger.info("All routers registered")
+logger.info("Webhook endpoints active at /webhook/*")
 
 
 # ─── Health Check ──────────────────────────────────────────────────────────────

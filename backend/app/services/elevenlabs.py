@@ -6,18 +6,40 @@
 # Without this, tool creation returns 422 and tool is not attached.
 # ============================================================
 
+import asyncio
+from typing import List, Optional
+
 import httpx
 from fastapi import HTTPException
-from config import ELEVENLABS_API_KEY, ELEVENLABS_BASE_URL, BACKEND_URL
+from config import (
+    BACKEND_URL,
+    ELEVENLABS_API_KEY,
+    ELEVENLABS_BASE_URL,
+    ELEVENLABS_CONNECT_TIMEOUT_SECONDS,
+    ELEVENLABS_MAX_RETRIES,
+    ELEVENLABS_TIMEOUT_SECONDS,
+)
 from services.prompt_builder import build_merged_prompt
 from logger import get_logger
-from typing import List
 logger = get_logger("services.elevenlabs")
 
 HEADERS = {
     "xi-api-key": ELEVENLABS_API_KEY,
     "Content-Type": "application/json"
 }
+
+def _elevenlabs_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        timeout=ELEVENLABS_TIMEOUT_SECONDS,
+        connect=ELEVENLABS_CONNECT_TIMEOUT_SECONDS,
+    )
+
+def _raise_elevenlabs_unreachable(exc: Exception) -> None:
+    logger.error(f"ElevenLabs request failed | error={exc!r}")
+    raise HTTPException(
+        status_code=503,
+        detail="ElevenLabs API unreachable (timeout or network error).",
+    )
 
 
 # ─── Tool Definitions ─────────────────────────────────────────────────────────
@@ -146,12 +168,15 @@ async def create_elevenlabs_tool(name: str, description: str, url: str, schema: 
         }
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{ELEVENLABS_BASE_URL}/convai/tools",
-            headers=HEADERS,
-            json=payload
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.post(
+                f"{ELEVENLABS_BASE_URL}/convai/tools",
+                headers=HEADERS,
+                json=payload,
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     logger.debug(f"Tool create response | status={response.status_code} | body={response.text[:300]}")
 
@@ -202,6 +227,7 @@ async def create_elevenlabs_agent(
     name: str,
     admin_custom_prompt: str,
     voice_id: str,
+    
     data_collection_fields: list,
     knowledge_base_ids: List[str] = []
 ) -> str:
@@ -275,12 +301,15 @@ async def create_elevenlabs_agent(
     
 
     # ── Step 4: Call ElevenLabs API ───────────────────────────────────────────
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{ELEVENLABS_BASE_URL}/convai/agents/create",
-            headers=HEADERS,
-            json=payload
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.post(
+                f"{ELEVENLABS_BASE_URL}/convai/agents/create",
+                headers=HEADERS,
+                json=payload,
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     logger.debug(f"ElevenLabs create agent response | status={response.status_code}")
     logger.debug(f"ElevenLabs response body: {response.text[:500]}")
@@ -358,12 +387,15 @@ async def update_elevenlabs_agent(
         }
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.patch(
-            f"{ELEVENLABS_BASE_URL}/convai/agents/{elevenlabs_agent_id}",
-            headers=HEADERS,
-            json=payload
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.patch(
+                f"{ELEVENLABS_BASE_URL}/convai/agents/{elevenlabs_agent_id}",
+                headers=HEADERS,
+                json=payload,
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     if response.status_code != 200:
         logger.error(f"Failed to update agent | status={response.status_code} | response={response.text}")
@@ -384,12 +416,15 @@ async def upload_knowledge_base_document(file_path: str, name: str) -> str:
     with open(file_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{ELEVENLABS_BASE_URL}/convai/knowledge-base/text",
-            headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
-            json={"name": name, "text": content}
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.post(
+                f"{ELEVENLABS_BASE_URL}/convai/knowledge-base/text",
+                headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+                json={"name": name, "text": content},
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     if response.status_code not in [200, 201]:
         logger.error(f"Failed to upload KB | status={response.status_code} | response={response.text}")
@@ -406,11 +441,14 @@ async def fetch_conversation(elevenlabs_conversation_id: str) -> dict:
     """Fetches conversation details including transcript and summary."""
     logger.info(f"Fetching conversation | id={elevenlabs_conversation_id}")
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"{ELEVENLABS_BASE_URL}/convai/conversations/{elevenlabs_conversation_id}",
-            headers=HEADERS
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.get(
+                f"{ELEVENLABS_BASE_URL}/convai/conversations/{elevenlabs_conversation_id}",
+                headers=HEADERS,
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     if response.status_code != 200:
         logger.error(f"Failed to fetch conversation | status={response.status_code}")
@@ -427,8 +465,26 @@ async def fetch_voices() -> list:
     """Fetches all available voices from ElevenLabs."""
     logger.info("Fetching voices from ElevenLabs")
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(f"{ELEVENLABS_BASE_URL}/voices", headers=HEADERS)
+    last_exc: Optional[Exception] = None
+    attempts = max(1, 1 + int(ELEVENLABS_MAX_RETRIES))
+
+    for attempt in range(attempts):
+        try:
+            async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+                response = await client.get(f"{ELEVENLABS_BASE_URL}/voices", headers=HEADERS)
+            last_exc = None
+            break
+        except (httpx.RequestError, httpx.TimeoutException) as e:
+            last_exc = e
+            if attempt < attempts - 1:
+                backoff_s = 0.5 * (2 ** attempt)
+                logger.warning(
+                    "ElevenLabs /voices failed; retrying "
+                    f"| attempt={attempt + 1}/{attempts} | backoff_s={backoff_s:.2f} | error={e!r}"
+                )
+                await asyncio.sleep(backoff_s)
+            else:
+                _raise_elevenlabs_unreachable(e)
 
     if response.status_code != 200:
         logger.error(f"Failed to fetch voices | status={response.status_code}")
@@ -455,11 +511,14 @@ async def delete_elevenlabs_agent(elevenlabs_agent_id: str):
     """Deletes an agent from ElevenLabs."""
     logger.info(f"Deleting ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
 
-    async with httpx.AsyncClient() as client:
-        response = await client.delete(
-            f"{ELEVENLABS_BASE_URL}/convai/agents/{elevenlabs_agent_id}",
-            headers=HEADERS
-        )
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.delete(
+                f"{ELEVENLABS_BASE_URL}/convai/agents/{elevenlabs_agent_id}",
+                headers=HEADERS,
+            )
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
 
     if response.status_code not in [200, 204]:
         logger.error(f"Failed to delete agent | status={response.status_code}")

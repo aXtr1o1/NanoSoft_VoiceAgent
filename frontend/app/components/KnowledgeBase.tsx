@@ -220,9 +220,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
         <div className="panel" style={{ minHeight: 180 }}>
           {isKnowledgeBasesLoading ? (
-            <div style={{ color: "#6b7280", fontSize: 14 }}>Loading knowledge bases...</div>
+            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>Loading knowledge bases...</div>
           ) : knowledgeBases.length === 0 ? (
-            <div style={{ color: "#6b7280", fontSize: 14 }}>No documents found</div>
+            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>No documents found</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div
@@ -233,8 +233,8 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   alignItems: "center",
                   padding: "0 12px 4px",
                   fontSize: 12,
-                  color: "#6b7280",
-                  borderBottom: "1px solid #e5e7eb",
+                  color: "var(--muted-2)",
+                  borderBottom: "1px solid var(--border)",
                   marginBottom: 2,
                 }}
               >
@@ -251,9 +251,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     width: "100%",
                     textAlign: "left",
                     padding: "10px 12px",
-                    border: "1px solid #e5e7eb",
+                    border: "1px solid var(--border)",
                     borderRadius: 8,
-                    background: "#fff",
+                    background: "var(--surface)",
                     cursor: "pointer",
                     display: "grid",
                     gridTemplateColumns: "2fr 1fr auto",
@@ -261,9 +261,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     gap: 10,
                   }}
                 >
-                  <div style={{ fontSize: 14, fontWeight: 600 }}>{kb.name}</div>
-                  <div style={{ fontSize: 12, color: "#4b5563" }}>{formatDate(kb.created_at)}</div>
-                  <span style={{ color: "#6b7280", fontSize: 16 }}>›</span>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
+                  <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
                 </button>
               ))}
             </div>
@@ -276,7 +276,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0, 0, 0, 0.28)",
+            background: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -301,7 +301,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           >
             <div
               style={{
-                borderBottom: "1px solid #e5e7eb",
+                borderBottom: "1px solid var(--border)",
                 padding: "16px 18px",
                 display: "flex",
                 alignItems: "center",
@@ -315,29 +315,29 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     width: 44,
                     height: 44,
                     borderRadius: 10,
-                    border: "1px solid #e5e7eb",
+                    border: "1px solid var(--border)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                     fontSize: 24,
                     lineHeight: 1,
-                    background: "#fff",
+                    background: "var(--surface-2)",
                   }}
                 >
                   T
                 </div>
                 <div>
-                  <div style={{ color: "#6b7280", fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", marginBottom: 3 }}>Knowledge Base</div>
-                  <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>{activeKnowledgeBase.name}</div>
+                  <div style={{ color: "var(--muted-2)", fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", marginBottom: 3 }}>Knowledge Base</div>
+                  <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2, color: "var(--fg)" }}>{activeKnowledgeBase.name}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveKnowledgeBase(null)}
                 style={{
-                  border: "1px solid #e5e7eb",
-                  background: "#fff",
-                  color: "#111",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
                   borderRadius: 10,
                   padding: "8px 12px",
                   fontSize: 13,
@@ -359,43 +359,43 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 minHeight: 0,
               }}
             >
-              <div style={{ padding: "18px", borderRight: "1px solid #e5e7eb", overflow: "auto" }}>
+              <div style={{ padding: "18px", borderRight: "1px solid var(--border)", overflow: "auto" }}>
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "#6b7280" }}>Document ID</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, wordBreak: "break-all" }}>{activeKnowledgeBase.elevenlabs_kb_id}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Document ID</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, wordBreak: "break-all", color: "var(--fg)" }}>{activeKnowledgeBase.elevenlabs_kb_id}</div>
                 </div>
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "#6b7280" }}>Type</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, textTransform: "capitalize" }}>{activeKnowledgeBase.type}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Type</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, textTransform: "capitalize", color: "var(--fg)" }}>{activeKnowledgeBase.type}</div>
                 </div>
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "#6b7280" }}>Last Updated</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}>{formatDate(activeKnowledgeBase.created_at)}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Last Updated</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>{formatDate(activeKnowledgeBase.created_at)}</div>
                 </div>
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "#6b7280" }}>Source</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}>ElevenLabs ConvAI Knowledge Base</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Source</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>ElevenLabs ConvAI Knowledge Base</div>
                 </div>
               </div>
 
               <div style={{ padding: "18px", overflow: "auto" }}>
-                <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.1px", marginBottom: 10 }}>Document Details</div>
+                <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.1px", marginBottom: 10, color: "var(--fg)" }}>Document Details</div>
                 <div
                   style={{
-                    border: "1px solid #e5e7eb",
+                    border: "1px solid var(--border)",
                     borderRadius: 12,
-                    background: "#fff",
+                    background: "var(--surface)",
                     padding: 14,
                     minHeight: 220,
                   }}
                 >
-                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "#374151", marginBottom: 8 }}>
-                    Name: <span style={{ fontWeight: 600 }}>{activeKnowledgeBase.name}</span>
+                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
+                    Name: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.name}</span>
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "#374151", marginBottom: 8 }}>
-                    Backend ID: <span style={{ fontWeight: 600 }}>{activeKnowledgeBase.id}</span>
+                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
+                    Backend ID: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.id}</span>
                   </div>
-                  <div style={{ fontSize: 13, lineHeight: 1.55, color: "#6b7280" }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
                     Full file content preview is not stored in local DB. This panel shows saved metadata for the selected knowledge base.
                   </div>
                 </div>
@@ -410,7 +410,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0, 0, 0, 0.28)",
+            background: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -436,10 +436,11 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   width: 40,
                   height: 40,
                   borderRadius: 10,
-                  border: "1px solid #e5e7eb",
+                  border: "1px solid var(--border)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
+                  background: "var(--surface-2)",
                 }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -448,14 +449,14 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5"/>
                 </svg>
               </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px" }}>Add Files</h3>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Add Files</h3>
             </div>
 
             <div
               style={{
-                border: "1px solid #e5e7eb",
+                border: "1px solid var(--border)",
                 borderRadius: 14,
-                background: "#fafafa",
+                background: "var(--surface)",
                 padding: 18,
                 minHeight: 186,
                 display: "flex",
@@ -476,8 +477,8 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                       width: 48,
                       height: 48,
                       borderRadius: 12,
-                      border: "1px solid #e5e7eb",
-                      background: "#fff",
+                      border: "1px solid var(--border)",
+                      background: "var(--surface-2)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -489,10 +490,10 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                       <path d="M5 16.5A4.5 4.5 0 0 1 6.5 8h1A6.5 6.5 0 0 1 19 13.5a4 4 0 0 1-1 7.9H7a4 4 0 0 1-2-7.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   </div>
-                  <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.4 }}>Click or drag files to upload</div>
-                  <div style={{ fontSize: 13, color: "#6b7280", fontWeight: 500 }}>Up to 21 MB each.</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.4, color: "var(--fg)" }}>Click or drag files to upload</div>
+                  <div style={{ fontSize: 13, color: "var(--muted-2)", fontWeight: 500 }}>Up to 21 MB each.</div>
                   {selectedFile ? (
-                    <div style={{ fontSize: 12, color: "#111", fontWeight: 600 }}>Selected: {selectedFile.name}</div>
+                    <div style={{ fontSize: 12, color: "var(--fg)", fontWeight: 600 }}>Selected: {selectedFile.name}</div>
                   ) : null}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", marginTop: 2 }}>
                     {['epub', 'pdf', 'docx', 'txt', 'html', 'md'].map((type) => (
@@ -504,9 +505,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                           letterSpacing: "0.3px",
                           padding: "3px 8px",
                           borderRadius: 999,
-                          border: "1px solid #e5e7eb",
-                          color: "#6b7280",
-                          background: "#fff",
+                          border: "1px solid var(--border)",
+                          color: "var(--muted-2)",
+                          background: "var(--surface-2)",
                         }}
                       >
                         {type}
@@ -545,7 +546,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0, 0, 0, 0.28)",
+            background: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -571,21 +572,22 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   width: 40,
                   height: 40,
                   borderRadius: 10,
-                  border: "1px solid #e5e7eb",
+                  border: "1px solid var(--border)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: 18,
                   lineHeight: 1,
+                  background: "var(--surface-2)",
                 }}
               >
                 T
               </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px" }}>Create Text</h3>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Create Text</h3>
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "#4b5563" }}>Text Name</div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Name</div>
               <input
                 type="text"
                 placeholder="Enter a name for your text"
@@ -595,17 +597,19 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   width: "100%",
                   padding: "14px",
                   borderRadius: 12,
-                  border: "1px solid #e5e7eb",
+                  border: "1px solid var(--border)",
                   fontSize: 14,
                   fontWeight: 500,
                   lineHeight: 1.45,
-                  background: "#fff",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
+                  outline: "none",
                 }}
               />
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "#4b5563" }}>Text Content</div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Content</div>
               <textarea
                 placeholder="Enter your text content here"
                 value={textContent}
@@ -615,12 +619,14 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   minHeight: 120,
                   padding: "14px",
                   borderRadius: 12,
-                  border: "1px solid #e5e7eb",
+                  border: "1px solid var(--border)",
                   fontSize: 14,
                   fontWeight: 500,
                   lineHeight: 1.5,
-                  background: "#fff",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
                   resize: "vertical",
+                  outline: "none",
                 }}
               />
             </div>
@@ -654,7 +660,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0, 0, 0, 0.28)",
+            background: "rgba(0, 0, 0, 0.65)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -674,8 +680,8 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            <h3 style={{ marginBottom: 8, fontSize: 18, fontWeight: 700, lineHeight: 1.3 }}>Confirm Save</h3>
-            <p style={{ fontSize: 14, lineHeight: 1.5, color: "#374151", marginBottom: 16 }}>
+            <h3 style={{ marginBottom: 8, fontSize: 18, fontWeight: 700, lineHeight: 1.3, color: "var(--fg)" }}>Confirm Save</h3>
+            <p style={{ fontSize: 14, lineHeight: 1.5, color: "var(--muted)", marginBottom: 16 }}>
               {confirmAction === "text"
                 ? "Save this text knowledge base?"
                 : "Save this file knowledge base?"}
@@ -685,9 +691,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 type="button"
                 onClick={() => setConfirmAction(null)}
                 style={{
-                  border: "1px solid #e5e7eb",
-                  background: "#fff",
-                  color: "#111",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
                   borderRadius: 10,
                   padding: "9px 14px",
                   fontSize: 14,
