@@ -2,3 +2,8 @@ from .user import User
 from .agent import Agent
 from .conversation import Conversation
 from .data_collection_result import DataCollectionResult
+from models.customer import Customer
+from models.ticket import Ticket
+from models.technician import Technician
+from models.technician_assignment import TechnicianAssignment
+from models.notification import Notification

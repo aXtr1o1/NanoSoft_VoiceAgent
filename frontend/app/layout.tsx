@@ -10,8 +10,8 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="scanlines grid-bg min-h-screen">{children}</body>
+    <html lang="en" className="theme-dark">
+      <body className="grid-bg min-h-screen">{children}</body>
     </html>
   );
 }

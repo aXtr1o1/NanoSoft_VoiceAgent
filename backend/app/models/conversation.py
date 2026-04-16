@@ -28,3 +28,4 @@ class Conversation(Base):
     user = relationship("User", back_populates="conversations")
     agent = relationship("Agent", back_populates="conversations")
     data_collection = relationship("DataCollectionResult", back_populates="conversation", cascade="all, delete")
+    ticket = relationship("Ticket", back_populates="conversation", uselist=False)

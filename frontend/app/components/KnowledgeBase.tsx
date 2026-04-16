@@ -1,0 +1,729 @@
+import { useCallback, useEffect, useState } from "react";
+
+type KnowledgeBaseListItem = {
+  id: string;
+  name: string;
+  elevenlabs_kb_id: string;
+  type: string;
+  created_at: string;
+};
+
+type KnowledgeBaseProps = {
+  userId?: string;
+  backendUrl?: string;
+};
+
+export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: backendUrlProp = "" }: KnowledgeBaseProps) {
+  const [isAddFilesOpen, setIsAddFilesOpen] = useState(false);
+  const [isCreateTextOpen, setIsCreateTextOpen] = useState(false);
+  const [textName, setTextName] = useState("");
+  const [textContent, setTextContent] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isCreatingText, setIsCreatingText] = useState(false);
+  const [isAddingFile, setIsAddingFile] = useState(false);
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseListItem[]>([]);
+  const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"text" | "file" | null>(null);
+  const [activeKnowledgeBase, setActiveKnowledgeBase] = useState<KnowledgeBaseListItem | null>(null);
+
+  const BACKEND_URL = backendUrlProp || process.env.NEXT_PUBLIC_BACKEND_URL || "";
+
+  const getUserId = useCallback(() => {
+    if (userIdProp) return userIdProp;
+    if (typeof window === "undefined") return "";
+    return new URL(window.location.href).searchParams.get("user_id") || "";
+  }, [userIdProp]);
+
+  const fetchKnowledgeBases = useCallback(async () => {
+    const userId = getUserId();
+    if (!BACKEND_URL || !userId) {
+      setKnowledgeBases([]);
+      return;
+    }
+
+    setIsKnowledgeBasesLoading(true);
+    try {
+      const response = await fetch(`${BACKEND_URL}/knowledge-bases?user_id=${encodeURIComponent(userId)}`, {
+        headers: {
+          "user-id": userId,
+          "ngrok-skip-browser-warning": "true",
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch knowledge bases");
+      }
+
+      const data = await response.json();
+      setKnowledgeBases(Array.isArray(data) ? (data as KnowledgeBaseListItem[]) : []);
+    } catch {
+      setKnowledgeBases([]);
+    } finally {
+      setIsKnowledgeBasesLoading(false);
+    }
+  }, [BACKEND_URL, getUserId]);
+
+  useEffect(() => {
+    fetchKnowledgeBases();
+  }, [fetchKnowledgeBases]);
+
+  const handleCreateText = async () => {
+    const userId = getUserId();
+    if (!BACKEND_URL || !userId || !textName.trim() || !textContent.trim()) return;
+
+    setIsCreatingText(true);
+    try {
+      const formData = new FormData();
+      formData.append("user_id", userId);
+      formData.append("name", textName.trim());
+      formData.append("kb_type", "text");
+      formData.append("is_text", "true");
+      formData.append("is_file", "false");
+      formData.append("content", textContent.trim());
+
+      const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
+        method: "POST",
+        headers: {
+          "user-id": userId,
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to create text knowledge base");
+      }
+
+      setIsCreateTextOpen(false);
+      setTextName("");
+      setTextContent("");
+      await fetchKnowledgeBases();
+    } catch (error) {
+      console.error("Create text knowledge base failed:", error);
+    } finally {
+      setIsCreatingText(false);
+    }
+  };
+
+  const handleAddFile = async () => {
+    const userId = getUserId();
+    if (!BACKEND_URL || !userId || !selectedFile) return;
+
+    setIsAddingFile(true);
+    try {
+      const formData = new FormData();
+      formData.append("user_id", userId);
+      formData.append("name", selectedFile.name.replace(/\.[^.]+$/, "") || selectedFile.name);
+      formData.append("kb_type", "file");
+      formData.append("is_text", "false");
+      formData.append("is_file", "true");
+      formData.append("file", selectedFile);
+
+      const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
+        method: "POST",
+        headers: {
+          "user-id": userId,
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to create file knowledge base");
+      }
+
+      setIsAddFilesOpen(false);
+      setSelectedFile(null);
+      await fetchKnowledgeBases();
+    } catch (error) {
+      console.error("Add file knowledge base failed:", error);
+    } finally {
+      setIsAddingFile(false);
+    }
+  };
+
+  const handleConfirmSave = async () => {
+    if (confirmAction === "text") {
+      await handleCreateText();
+    } else if (confirmAction === "file") {
+      await handleAddFile();
+    }
+    setConfirmAction(null);
+  };
+
+  const formatDate = (value: string) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  };
+
+  const modalFontFamily = "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif";
+
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div>
+          <h3 style={{ fontSize: 26, lineHeight: 1.2, marginBottom: 8, fontWeight: 600, letterSpacing: "0.2px" }}>Knowledge Base</h3>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(150px, 1fr))", gap: 10, maxWidth: 430 }}>
+          <button
+            type="button"
+            className="panel"
+            onClick={() => setIsCreateTextOpen(true)}
+            style={{
+              textAlign: "left",
+              minHeight: 78,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              padding: "14px 16px",
+            }}
+          >
+            <span style={{ fontSize: 16, lineHeight: 1 }}>
+              T
+            </span>
+            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Create Text</span>
+          </button>
+
+          <button
+            type="button"
+            className="panel"
+            onClick={() => setIsAddFilesOpen(true)}
+            style={{
+              textAlign: "left",
+              minHeight: 78,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              padding: "14px 16px",
+            }}
+          >
+            <span style={{ fontSize: 16, lineHeight: 1 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5"/>
+                <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5"/>
+                <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5"/>
+              </svg>
+            </span>
+            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Add Files</span>
+          </button>
+        </div>
+
+        <div className="panel" style={{ minHeight: 180 }}>
+          {isKnowledgeBasesLoading ? (
+            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>Loading knowledge bases...</div>
+          ) : knowledgeBases.length === 0 ? (
+            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>No documents found</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "2fr 1fr auto",
+                  gap: 10,
+                  alignItems: "center",
+                  padding: "0 12px 4px",
+                  fontSize: 12,
+                  color: "var(--muted-2)",
+                  borderBottom: "1px solid var(--border)",
+                  marginBottom: 2,
+                }}
+              >
+                <span>Name</span>
+                <span>Last updated</span>
+                <span></span>
+              </div>
+              {knowledgeBases.map((kb) => (
+                <button
+                  key={kb.id}
+                  type="button"
+                  onClick={() => setActiveKnowledgeBase(kb)}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "10px 12px",
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    background: "var(--surface)",
+                    cursor: "pointer",
+                    display: "grid",
+                    gridTemplateColumns: "2fr 1fr auto",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
+                  <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {activeKnowledgeBase && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 230,
+            padding: 12,
+          }}
+          onClick={() => setActiveKnowledgeBase(null)}
+        >
+          <div
+            className="panel"
+            style={{
+              width: "calc(100vw - 24px)",
+              height: "calc(100vh - 24px)",
+              borderRadius: 14,
+              padding: 0,
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+              fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div
+              style={{
+                borderBottom: "1px solid var(--border)",
+                padding: "16px 18px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 14,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 24,
+                    lineHeight: 1,
+                    background: "var(--surface-2)",
+                  }}
+                >
+                  T
+                </div>
+                <div>
+                  <div style={{ color: "var(--muted-2)", fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", marginBottom: 3 }}>Knowledge Base</div>
+                  <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2, color: "var(--fg)" }}>{activeKnowledgeBase.name}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveKnowledgeBase(null)}
+                style={{
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
+                  borderRadius: 10,
+                  padding: "8px 12px",
+                  fontSize: 13,
+                  fontWeight: 500,
+                  letterSpacing: "0.15px",
+                  cursor: "pointer",
+                }}
+              >
+                Close
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 0,
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <div style={{ padding: "18px", borderRight: "1px solid var(--border)", overflow: "auto" }}>
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Document ID</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, wordBreak: "break-all", color: "var(--fg)" }}>{activeKnowledgeBase.elevenlabs_kb_id}</div>
+                </div>
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Type</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, textTransform: "capitalize", color: "var(--fg)" }}>{activeKnowledgeBase.type}</div>
+                </div>
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Last Updated</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>{formatDate(activeKnowledgeBase.created_at)}</div>
+                </div>
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Source</div>
+                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>ElevenLabs ConvAI Knowledge Base</div>
+                </div>
+              </div>
+
+              <div style={{ padding: "18px", overflow: "auto" }}>
+                <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.1px", marginBottom: 10, color: "var(--fg)" }}>Document Details</div>
+                <div
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 12,
+                    background: "var(--surface)",
+                    padding: 14,
+                    minHeight: 220,
+                  }}
+                >
+                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
+                    Name: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.name}</span>
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
+                    Backend ID: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.id}</span>
+                  </div>
+                  <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
+                    Full file content preview is not stored in local DB. This panel shows saved metadata for the selected knowledge base.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isAddFilesOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 200,
+            padding: 20,
+          }}
+          onClick={() => setIsAddFilesOpen(false)}
+        >
+          <div
+            className="panel"
+            style={{
+              width: "100%",
+              maxWidth: 520,
+              borderRadius: 18,
+              padding: 18,
+              fontFamily: modalFontFamily,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 10,
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "var(--surface-2)",
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5"/>
+                  <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5"/>
+                  <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5"/>
+                </svg>
+              </div>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Add Files</h3>
+            </div>
+
+            <div
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 14,
+                background: "var(--surface)",
+                padding: 18,
+                minHeight: 186,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+              }}
+            >
+              <label style={{ cursor: "pointer" }}>
+                <input
+                  type="file"
+                  style={{ display: "none" }}
+                  onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
+                />
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 12,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface-2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M12 16V8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+                      <path d="M8.5 11.5L12 8l3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+                      <path d="M5 16.5A4.5 4.5 0 0 1 6.5 8h1A6.5 6.5 0 0 1 19 13.5a4 4 0 0 1-1 7.9H7a4 4 0 0 1-2-7.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                  </div>
+                  <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.4, color: "var(--fg)" }}>Click or drag files to upload</div>
+                  <div style={{ fontSize: 13, color: "var(--muted-2)", fontWeight: 500 }}>Up to 21 MB each.</div>
+                  {selectedFile ? (
+                    <div style={{ fontSize: 12, color: "var(--fg)", fontWeight: 600 }}>Selected: {selectedFile.name}</div>
+                  ) : null}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", marginTop: 2 }}>
+                    {['epub', 'pdf', 'docx', 'txt', 'html', 'md'].map((type) => (
+                      <span
+                        key={type}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          letterSpacing: "0.3px",
+                          padding: "3px 8px",
+                          borderRadius: 999,
+                          border: "1px solid var(--border)",
+                          color: "var(--muted-2)",
+                          background: "var(--surface-2)",
+                        }}
+                      >
+                        {type}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+              <button
+                type="button"
+                onClick={() => setConfirmAction("file")}
+                disabled={!selectedFile || isAddingFile}
+                style={{
+                  border: "none",
+                  background: !selectedFile || isAddingFile ? "#6b7280" : "#111",
+                  color: "#fff",
+                  borderRadius: 12,
+                  padding: "10px 16px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  letterSpacing: "0.2px",
+                  cursor: !selectedFile || isAddingFile ? "not-allowed" : "pointer",
+                }}
+              >
+                {isAddingFile ? "Adding..." : "Upload File"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {isCreateTextOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 200,
+            padding: 20,
+          }}
+          onClick={() => setIsCreateTextOpen(false)}
+        >
+          <div
+            className="panel"
+            style={{
+              width: "100%",
+              maxWidth: 760,
+              borderRadius: 18,
+              padding: 18,
+              fontFamily: modalFontFamily,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 10,
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 18,
+                  lineHeight: 1,
+                  background: "var(--surface-2)",
+                }}
+              >
+                T
+              </div>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Create Text</h3>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Name</div>
+              <input
+                type="text"
+                placeholder="Enter a name for your text"
+                value={textName}
+                onChange={(event) => setTextName(event.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "14px",
+                  borderRadius: 12,
+                  border: "1px solid var(--border)",
+                  fontSize: 14,
+                  fontWeight: 500,
+                  lineHeight: 1.45,
+                  background: "var(--surface)",
+                  color: "var(--fg)",
+                  outline: "none",
+                }}
+              />
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Content</div>
+              <textarea
+                placeholder="Enter your text content here"
+                value={textContent}
+                onChange={(event) => setTextContent(event.target.value)}
+                style={{
+                  width: "100%",
+                  minHeight: 120,
+                  padding: "14px",
+                  borderRadius: 12,
+                  border: "1px solid var(--border)",
+                  fontSize: 14,
+                  fontWeight: 500,
+                  lineHeight: 1.5,
+                  background: "var(--surface)",
+                  color: "var(--fg)",
+                  resize: "vertical",
+                  outline: "none",
+                }}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+              <button
+                type="button"
+                onClick={() => setConfirmAction("text")}
+                disabled={!textName.trim() || !textContent.trim() || isCreatingText}
+                style={{
+                  border: "none",
+                  background: !textName.trim() || !textContent.trim() || isCreatingText ? "#6b7280" : "#111",
+                  color: "#fff",
+                  borderRadius: 12,
+                  padding: "10px 16px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  letterSpacing: "0.2px",
+                  cursor: !textName.trim() || !textContent.trim() || isCreatingText ? "not-allowed" : "pointer",
+                }}
+              >
+                {isCreatingText ? "Creating..." : "Save as Text"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 240,
+            padding: 20,
+          }}
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            className="panel"
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              borderRadius: 14,
+              padding: 18,
+              fontFamily: modalFontFamily,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 style={{ marginBottom: 8, fontSize: 18, fontWeight: 700, lineHeight: 1.3, color: "var(--fg)" }}>Confirm Save</h3>
+            <p style={{ fontSize: 14, lineHeight: 1.5, color: "var(--muted)", marginBottom: 16 }}>
+              {confirmAction === "text"
+                ? "Save this text knowledge base?"
+                : "Save this file knowledge base?"}
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                style={{
+                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--fg)",
+                  borderRadius: 10,
+                  padding: "9px 14px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSave}
+                style={{
+                  border: "none",
+                  background: "#111",
+                  color: "#fff",
+                  borderRadius: 10,
+                  padding: "9px 14px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  letterSpacing: "0.2px",
+                  cursor: "pointer",
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

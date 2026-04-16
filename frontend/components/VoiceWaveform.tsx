@@ -144,12 +144,17 @@ function Particles({ isActive, isSpeaking }: { isActive: boolean; isSpeaking: bo
   const t = useRef(0);
 
   const geo = useMemo(() => {
+    // Deterministic pseudo-random so rendering stays pure/idempotent.
+    const rand01 = (seed: number) => {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
     const count = 120;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      const r = 1.5 + Math.random() * 3;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
+      const r = 1.5 + rand01(i + 1) * 3;
+      const theta = rand01(i + 11) * Math.PI * 2;
+      const phi = Math.acos(2 * rand01(i + 111) - 1);
       pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
       pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
       pos[i * 3 + 2] = r * Math.cos(phi);

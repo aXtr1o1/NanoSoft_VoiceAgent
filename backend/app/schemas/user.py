@@ -4,13 +4,13 @@ from datetime import datetime
 
 
 class UserCreate(BaseModel):
-    email: EmailStr
+    client_id: str
     name: str
 
 
 class UserResponse(BaseModel):
     id: UUID
-    email: str
+    client_id: str
     name: str
     created_at: datetime
 

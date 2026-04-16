@@ -1,9 +1,11 @@
 from sqlalchemy.orm import Session
 from datetime import datetime
 from uuid import UUID
+from fastapi import HTTPException
 from models.conversation import Conversation
 from models.data_collection_result import DataCollectionResult
 from services.elevenlabs import fetch_conversation
+import asyncio
 from logger import get_logger
 
 logger = get_logger("services.conversation")
@@ -18,12 +20,35 @@ async def save_conversation_to_db(
 
     logger.info(f"Saving conversation | user_id={user_id} | agent_id={agent_id} | elevenlabs_conversation_id={elevenlabs_conversation_id}")
 
-    # Fetch full conversation data from ElevenLabs
-    data = await fetch_conversation(elevenlabs_conversation_id)
+    # Fetch full conversation data from ElevenLabs.
+    # If ElevenLabs is temporarily unavailable, save a minimal record instead of failing.
+    MAX_ATTEMPTS = 10
+    POLL_INTERVAL = 3
 
-    transcript = data.get("transcript", [])
-    metadata = data.get("metadata", {})
-    analysis = data.get("analysis", {})
+    data = {}
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            data = await fetch_conversation(elevenlabs_conversation_id)
+            status = data.get("status", "")
+            logger.info(f"Poll attempt {attempt}/{MAX_ATTEMPTS} | status={status}")
+            if status != "processing":
+                break
+        except HTTPException as exc:
+            logger.warning(f"ElevenLabs fetch failed on attempt {attempt} | status={exc.status_code} | detail={exc.detail}")
+            data = {}
+        except Exception as exc:
+            logger.warning(f"Unexpected fetch error on attempt {attempt} | error={exc}")
+            data = {}
+
+        if attempt < MAX_ATTEMPTS:
+            logger.info(f"Still processing, waiting {POLL_INTERVAL}s before retry...")
+            await asyncio.sleep(POLL_INTERVAL)
+    else:
+        logger.warning(f"Still processing after {MAX_ATTEMPTS} attempts, saving available data.")
+
+    transcript = data.get("transcript") or []
+    metadata = data.get("metadata") or {}
+    analysis = data.get("analysis") or {}
     data_collection = analysis.get("data_collection_results", {})
     summary = analysis.get("transcript_summary", None)
 
