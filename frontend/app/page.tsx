@@ -453,6 +453,8 @@ function DashboardContent() {
     };
 
     useEffect(() => {
+      if (showLogin) return;
+      if (!BACKEND_URL) return;
       let mounted = true;
 
       fetch(`${BACKEND_URL}/voices`, {
@@ -489,7 +491,7 @@ function DashboardContent() {
       return () => {
         mounted = false;
       };
-    }, [BACKEND_URL]);
+    }, [BACKEND_URL, showLogin]);
 
   return (
     <>
