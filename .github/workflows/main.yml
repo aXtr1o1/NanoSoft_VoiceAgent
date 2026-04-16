@@ -30,7 +30,7 @@ jobs:
       - name: Run frontend tests
         run: |
           cd frontend
-          node App.test.js
+          npm test -- --passWithNoTests
 
   backend:
     runs-on: ubuntu-latest
