@@ -30,6 +30,8 @@ app = FastAPI(
         "Handles calls, ticket creation, and customer management."
     ),
     version="1.0.0"
+    root_path="/voiceagent",
+    docs_url="/docs",
 )
 
 # ─── CORS ──────────────────────────────────────────────────────────────────────
