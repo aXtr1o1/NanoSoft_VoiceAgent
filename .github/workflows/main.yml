@@ -1,4 +1,4 @@
-name: CI/CD-Frontend & Backend Deployment
+name: CI/CD - Frontend & Backend Deployment
 
 on:
   push:
@@ -9,6 +9,9 @@ on:
       - Testing
 
 jobs:
+  # ─────────────────────────────────────────
+  # 1. FRONTEND CI
+  # ─────────────────────────────────────────
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -32,6 +35,9 @@ jobs:
           cd frontend
           npm test -- --passWithNoTests
 
+  # ─────────────────────────────────────────
+  # 2. BACKEND CI
+  # ─────────────────────────────────────────
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -55,38 +61,62 @@ jobs:
           cd backend
           pytest
 
-  # --- DEPLOYMENT JOB ---
-  deploy_backend:
-    needs: [backend,frontend]
-    
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+  # ─────────────────────────────────────────
+  # 3. DEPLOY — only when PR is MERGED
+  #    (push to Testing = admin accepted PR)
+  # ─────────────────────────────────────────
+  deploy:
+    needs: [frontend, backend]
+    # Only deploy when a PR is merged (push event on Testing branch)
+    # PR events (open/sync/reopen) will run CI above but skip this job
+    if: github.event_name == 'push' && github.ref == 'refs/heads/Testing'
     runs-on: ubuntu-latest
+
     steps:
-      
       - name: Verify deploy secrets
         run: |
-          if [ -z "${{ secrets.REMOTE_HOST }}" ]; then echo "::error::Secret EC2_HOST is not set."; exit 1; fi
-          if [ -z "${{ secrets.REMOTE_USER }}" ]; then echo "::error::Secret EC2_USER is not set."; exit 1; fi
-          if [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]; then echo "::error::Secret EC2_SSH_KEY is not set."; exit 1; fi
-    
-      - name: Deploy via SSH
+          if [ -z "${{ secrets.REMOTE_HOST }}" ];       then echo "::error::REMOTE_HOST is not set.";      exit 1; fi
+          if [ -z "${{ secrets.REMOTE_USER }}" ];       then echo "::error::REMOTE_USER is not set.";      exit 1; fi
+          if [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ];   then echo "::error::SSH_PRIVATE_KEY is not set.";  exit 1; fi
+
+      - name: Deploy Frontend & Backend via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.REMOTE_HOST }}
           username: ${{ secrets.REMOTE_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            cd ~/NanoSoft_VoiceAgent
+            set -e  # Stop on any error
+
+            PROJECT_DIR=~/NanoSoft_VoiceAgent
+
+            # ── Pull latest code ──────────────────────────────────
+            cd $PROJECT_DIR
             git fetch origin
-            git reset --hard
             git checkout Testing
-            git reset --hard
-            git pull origin Testing
-            cd ~/NanoSoft_VoiceAgent/backend
+            git reset --hard origin/Testing
+
+            # ── BACKEND deployment ────────────────────────────────
+            cd $PROJECT_DIR/backend
             python3 -m venv venv
             source venv/bin/activate
+            pip install --upgrade pip
             pip install -r requirements.txt
-            sudo cp backend/deploy/nanosoft-backend.service /etc/systemd/system/
+            deactivate
+
+            sudo cp $PROJECT_DIR/backend/deploy/nanosoft-backend.service /etc/systemd/system/
             sudo systemctl daemon-reload
             sudo systemctl enable nanosoft-backend.service
             sudo systemctl restart nanosoft-backend.service
+            echo "✅ Backend deployed successfully"
+
+            # ── FRONTEND deployment ───────────────────────────────
+            cd $PROJECT_DIR/frontend
+            npm ci --prefer-offline --no-audit || npm install
+            npm run build   # produces ./dist or ./build folder
+
+            sudo cp $PROJECT_DIR/backend/deploy/voiceAgent-frontend.service /etc/systemd/system/
+            sudo systemctl daemon-reload
+            sudo systemctl enable voiceAgent-frontend.service
+            sudo systemctl restart voiceAgent-frontend.service
+            echo "✅ Frontend deployed successfully"
