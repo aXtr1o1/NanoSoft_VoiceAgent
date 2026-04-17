@@ -29,7 +29,7 @@ app = FastAPI(
         "Powered by ElevenLabs Conversational AI. "
         "Handles calls, ticket creation, and customer management."
     ),
-    version="1.0.0"
+    version="1.0.0",
     root_path="/voiceagent",
     docs_url="/docs",
 )
