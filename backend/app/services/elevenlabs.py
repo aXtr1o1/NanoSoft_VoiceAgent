@@ -535,45 +535,76 @@ async def fetch_models() -> list:
     result = []
     for item in llms_list:
         llm_id = item.get("llm")
+
+        # ── Filter 1: skip blank or alias IDs ────────────────────────────────
         if not llm_id or "@" in llm_id or "-latest" in llm_id:
             continue
-        # DYNAMIC NAME FORMATTING
-        name = llm_id.replace('-', ' ').replace('_', ' ')
-        words = name.split()
-        
-        # Smart join for versions: if two adjacent words are numbers, join with dot
-        final_words = []
+
+        # ── Filter 2: skip checkpoint/snapshot versions ───────────────────────
+        # ElevenLabs hides is_checkpoint=True models from their dashboard
+        if item.get("is_checkpoint") is True:
+            continue
+
+        # ── Filter 3: skip deprecated models ─────────────────────────────────
+        if item.get("deprecation_info") is not None:
+            continue
+
+        # ── Name: build display name from ID (no name field in API) ──────────
+        # Handle patterns like: gpt-4o-mini, claude-sonnet-4-5, gemini-1.5-pro
+        parts = llm_id.replace("_", "-").split("-")
+        name_parts = []
         i = 0
-        while i < len(words):
-            if i + 1 < len(words) and words[i].isdigit() and words[i+1].isdigit():
-                final_words.append(f"{words[i]}.{words[i+1]}")
+        while i < len(parts):
+            p = parts[i]
+            # Join consecutive digit segments with a dot (e.g. "4","5" → "4.5")
+            if i + 1 < len(parts) and parts[i].isdigit() and parts[i + 1].isdigit():
+                name_parts.append(f"{parts[i]}.{parts[i + 1]}")
                 i += 2
+                continue
+            # Uppercase known acronyms, title-case everything else
+            upper = {"gpt", "llm", "oss", "o1", "o3", "o4"}
+            if p.lower() in upper:
+                name_parts.append(p.upper())
             else:
-                final_words.append(words[i].capitalize() if not any(c.isdigit() for c in words[i]) else words[i])
-                i += 1
-        
-        name = ' '.join(final_words)
-        name = name.replace("Gpt", "GPT").replace("Llm", "LLM").replace("Oss", "OSS")
-        provider = "ElevenLabs"
-        if "gpt" in llm_id.lower() and "oss" not in llm_id.lower(): provider = "OpenAI"
-        elif "claude" in llm_id.lower(): provider = "Anthropic"
-        elif "gemini" in llm_id.lower(): provider = "Google"
-        
+                name_parts.append(p.capitalize() if not any(c.isdigit() for c in p) else p)
+            i += 1
+        name = " ".join(name_parts)
+
+        # ── Provider grouping ─────────────────────────────────────────────────
+        lid = llm_id.lower()
+        if "gpt" in lid or "o1" in lid or "o3" in lid or "o4" in lid:
+            if "oss" not in lid:
+                provider = "OpenAI"
+            else:
+                provider = "Open Source"
+        elif "claude" in lid:
+            provider = "Anthropic"
+        elif "gemini" in lid:
+            provider = "Google"
+        elif "llama" in lid or "mistral" in lid or "oss" in lid:
+            provider = "Open Source"
+        else:
+            provider = "ElevenLabs"
+
         price_val = prices_map.get(llm_id)
         price_str = f"${price_val}/min" if price_val is not None else "Realtime"
 
         result.append({
             "id": llm_id,
             "name": name,
-            "description": f"Context Limit: {item.get('max_context_limit', 'N/A')}",
+            "description": f"Context: {item.get('max_context_limit', 'N/A')}",
             "type": provider,
             "latency": "Live",
-            "price": price_str
+            "price": price_str,
         })
+
+    logger.info(f"Fetched {len(result)} LLM models (filtered from {len(llms_list)} raw)")
     return sorted(result, key=lambda x: x["type"])
 
 async def fetch_languages() -> list:
-    """Fetches languages dynamically using the same pattern as voices."""
+    """Fetches languages dynamically and filters to match ElevenLabs Conversational AI exactly.
+    The agent platform supports a specific subset of 32 high-quality languages.
+    """
     logger.info("Fetching ElevenLabs supported languages dynamically")
     url = f"{ELEVENLABS_BASE_URL}/models"
     try:
@@ -581,23 +612,47 @@ async def fetch_languages() -> list:
             response = await client.get(url, headers=HEADERS)
     except (httpx.RequestError, httpx.TimeoutException) as e:
         _raise_elevenlabs_unreachable(e)
+
     if response.status_code != 200:
         logger.error(f"Failed to fetch models for languages | status={response.status_code}")
         raise HTTPException(status_code=502, detail="Failed to fetch languages.")
+
     models = response.json()
     lang_map = {}
+
+    # The exact list of 32 languages supported in ElevenLabs Conversational AI (Agents)
+    supported_convai_ids = {
+        "ar", "bg", "zh", "hr", "cs", "da", "nl", "en", "fil", "fi", "fr", "de",
+        "el", "hu", "hi", "id", "it", "ja", "ko", "ms", "no", "pl", "pt", "ro",
+        "ru", "sk", "es", "sv", "ta", "tr", "uk", "vi"
+    }
+
     for model in models:
+        # We only care about multilingual models that underpin the agent platform
+        if "multilingual" not in model.get("model_id", "").lower():
+            continue
+
         for ml in (model.get("languages") or []):
             lang_id = ml.get("language_id")
             lang_name = ml.get("name")
-            if lang_id and lang_name:
-                lang_map[lang_id] = lang_name
+            if lang_id in supported_convai_ids and lang_name:
+                # Store or update name (preferring names already in map to avoid duplicates)
+                if lang_id not in lang_map:
+                    lang_map[lang_id] = lang_name
+
     result = [{"language": lid, "name": lname} for lid, lname in lang_map.items()]
-    # Return sorted alphabetical but with English pinned to Index 0
+
+    # Sort alphabetical
     sorted_list = sorted(result, key=lambda x: x["name"])
+
+    # Pinned English to Index 0
     english = [l for l in sorted_list if l["language"] == "en"]
     others = [l for l in sorted_list if l["language"] != "en"]
-    return english + others
+    
+    final_list = english + others
+    logger.info(f"Filtered to {len(final_list)} Conversational AI languages")
+    return final_list
+
 
 
 # ─── Delete Agent ─────────────────────────────────────────────────────────────

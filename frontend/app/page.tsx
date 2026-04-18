@@ -13,6 +13,8 @@ type VoiceOption = {
   name: string;
   category?: string;
   language?: string;
+  preview_url?: string;
+  labels?: Record<string, string>;
 };
 
 type KnowledgeBaseOption = {
@@ -163,7 +165,56 @@ function DashboardContent() {
   const [newModelName, setNewModelName] = useState('');
   const [showModelList, setShowModelList] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  // Voice modal state
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playingPreviewIdRef = useRef<string | null>(null);
+  const [playingPreviewId, setPlayingPreviewId] = useState<string | null>(null);
+
+  const stopPreview = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    playingPreviewIdRef.current = null;
+    setPlayingPreviewId(null);
+  }, []);
+
+  const playPreview = useCallback((voice: VoiceOption) => {
+    if (!voice.preview_url) return;
+
+    // If this voice is already playing — stop it
+    if (playingPreviewIdRef.current === voice.voice_id) {
+      stopPreview();
+      return;
+    }
+
+    // Stop whatever is currently playing
+    stopPreview();
+
+    const audio = new Audio(voice.preview_url);
+    audioRef.current = audio;
+    playingPreviewIdRef.current = voice.voice_id;
+    setPlayingPreviewId(voice.voice_id);
+
+    audio.play().catch(() => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
+    });
+    audio.onended = () => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
+    };
+    audio.onerror = () => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
+    };
+  }, [stopPreview]);
+
+  // Cleanup audio on unmount
+  useEffect(() => () => stopPreview(), [stopPreview]);
+
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [isVoicesLoading, setIsVoicesLoading] = useState(true);
@@ -176,6 +227,18 @@ function DashboardContent() {
   const [languages, setLanguages] = useState<LanguageOption[]>([]);
   const [isModelsLoading, setIsModelsLoading] = useState(true);
   const [isLanguagesLoading, setIsLanguagesLoading] = useState(true);
+  const [voiceSearch, setVoiceSearch] = useState("");
+  const [voiceCategoryFilter, setVoiceCategoryFilter] = useState("All");
+  const [voiceLanguageFilter, setVoiceLanguageFilter] = useState("All");
+  const [voiceAccentFilter, setVoiceAccentFilter] = useState("All");
+  const [voiceGenderFilter, setVoiceGenderFilter] = useState("All");
+  const [voiceAgeFilter, setVoiceAgeFilter] = useState("All");
+  const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
+  const [isLanguageDropdownOpen, setIsLanguageDropdownOpen] = useState(false);
+  const [isAccentDropdownOpen, setIsAccentDropdownOpen] = useState(false);
+  const [isGenderDropdownOpen, setIsGenderDropdownOpen] = useState(false);
+  const [isAgeDropdownOpen, setIsAgeDropdownOpen] = useState(false);
+
 
   // Theme (light/dark)
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
@@ -189,7 +252,7 @@ function DashboardContent() {
 
   const refreshAgentData = useCallback(() => {
     if (!BACKEND_URL) return;
-    
+
     // Voices
     setIsVoicesLoading(true);
     fetch(`${BACKEND_URL}/voices`, {
@@ -714,6 +777,8 @@ function DashboardContent() {
   };
 
   useEffect(() => {
+    if (showLogin) return;
+    if (!BACKEND_URL) return;
     let mounted = true;
 
     fetch(`${BACKEND_URL}/voices`, {
@@ -793,8 +858,8 @@ function DashboardContent() {
 
           <nav className="sidebar-nav">
             <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>Dashboard</button>
-            <button 
-              className={`nav-item ${view === 'config' ? 'active' : ''}`} 
+            <button
+              className={`nav-item ${view === 'config' ? 'active' : ''}`}
               onClick={() => {
                 setView('config');
                 refreshAgentData();
@@ -870,7 +935,7 @@ function DashboardContent() {
                 <div onClick={() => setProfileMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
                 <div style={{ position: 'absolute', right: 12, bottom: 62, zIndex: 100 }}>
                   <div
-                    className="panel"
+                    className="panel hide-scrollbar"
                     style={{
                       minWidth: 200,
                       padding: 8,
@@ -1063,7 +1128,10 @@ function DashboardContent() {
                         </div>
                       </div>
                       <div>
-                        <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(true); }}>Select</button>
+                        <button className="contact-sales" onClick={() => {
+                          setIsVoiceModalOpen(true);
+                          setVoiceLanguageFilter(language); // Set default filter to current agent language
+                        }}>Select</button>
                       </div>
                     </div>
 
@@ -1351,53 +1419,344 @@ function DashboardContent() {
       )}
       {/* Voice Configuration Modal */}
       {isVoiceModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.35)', zIndex: 70 }}>
-          <div className="panel" style={{ width: 520, borderRadius: 10, padding: 18 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <h4 style={{ margin: 0 }}>{selectedVoice?.name || "Voice"}</h4>
-              <button onClick={() => setIsVoiceModalOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18 }}>✕</button>
+        <div
+          onClick={() => setIsVoiceModalOpen(false)}
+          style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 70, backdropFilter: 'blur(4px)' }}
+        >
+          <div className="panel" onClick={(e) => e.stopPropagation()} style={{ width: 540, maxHeight: '88vh', display: 'flex', flexDirection: 'column', borderRadius: 14, padding: 0, overflow: 'hidden' }}>
+
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 16 }}>Select Voice</h4>
+                {playingPreviewId && (() => { const pv = voices.find(v => v.voice_id === playingPreviewId); return pv ? <div style={{ fontSize: 11, color: 'var(--muted-2)', marginTop: 2 }}>▶ Previewing: {pv.name}</div> : null; })()}
+              </div>
+              <button onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }} style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: 'var(--muted-2)', lineHeight: 1 }}>✕</button>
             </div>
 
-            <div style={{ marginTop: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Voice</div>
-              <div style={{ marginBottom: 12 }}>
-                <select value={selectedVoiceId} onChange={(e) => setSelectedVoiceId(e.target.value)} style={{ width: '100%', padding: 12, borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(255,255,255,0.05)', color: 'var(--fg)', colorScheme: 'dark' }}>
-                  {voices.map((v) => (
-                    <option key={v.voice_id} value={v.voice_id}>{v.name}</option>
-                  ))}
-                </select>
+            {/* Search & Filters */}
+            <div style={{ padding: '4px 20px 16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <div style={{ position: 'relative', marginBottom: 12 }}>
+                <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted-2)' }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+                </span>
+                <input
+                  type="text"
+                  placeholder="Start typing to search..."
+                  value={voiceSearch}
+                  onChange={(e) => setVoiceSearch(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px 8px 32px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13 }}
+                />
               </div>
 
-              <label style={{ display: 'block', fontSize: 13, color: 'var(--muted-2)', marginBottom: 6 }}>TTS model family</label>
-              <select value={voiceTTSFamily} onChange={(e) => setVoiceTTSFamily(e.target.value)} style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid var(--border)', background: 'rgba(255,255,255,0.05)', color: 'var(--fg)', colorScheme: 'dark', marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 8, paddingBottom: 4, flexWrap: 'wrap' }} className="hide-scrollbar">
+                {/* Custom Category Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsCategoryDropdownOpen(!isCategoryDropdownOpen);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceCategoryFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceCategoryFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceCategoryFilter === 'All' ? '+ Category' : "Category | " + (['Conversational', 'Narration', 'Characters', 'Social Media', 'Educational', 'Advertisement', 'Entertainment'][['conversational', 'narrative_story', 'characters_animation', 'social_media', 'informative_educational', 'advertisement', 'entertainment_tv'].indexOf(voiceCategoryFilter)] || voiceCategoryFilter)}
+                    <span style={{ fontSize: 8 }}>{isCategoryDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isCategoryDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceCategoryFilter('All'); setIsCategoryDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceCategoryFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Categories</div>
+                      {[
+                        { id: 'conversational', name: 'Conversational' },
+                        { id: 'narrative_story', name: 'Narration' },
+                        { id: 'characters_animation', name: 'Characters' },
+                        { id: 'social_media', name: 'Social Media' },
+                        { id: 'informative_educational', name: 'Educational' },
+                        { id: 'advertisement', name: 'Advertisement' },
+                        { id: 'entertainment_tv', name: 'Entertainment' },
+                      ].map(cat => (
+                        <div key={cat.id} onClick={() => { setVoiceCategoryFilter(cat.id); setIsCategoryDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceCategoryFilter === cat.id ? 'var(--surface-2)' : 'transparent' }}>{cat.name}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Language Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsLanguageDropdownOpen(!isLanguageDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceLanguageFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceLanguageFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceLanguageFilter === 'All' ? '+ Language' : "Language | " + (languages.find(l => l.language === voiceLanguageFilter)?.name || voiceLanguageFilter)}
+                    <span style={{ fontSize: 8 }}>{isLanguageDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isLanguageDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 180, maxHeight: 300, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceLanguageFilter('All'); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Languages</div>
+                      {languages.map(lang => (
+                        <div key={lang.language} onClick={() => { setVoiceLanguageFilter(lang.language); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === lang.language ? 'var(--surface-2)' : 'transparent' }}>{lang.name}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Accent Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsAccentDropdownOpen(!isAccentDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceAccentFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceAccentFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceAccentFilter === 'All' ? '+ Accent' : "Accent | " + voiceAccentFilter}
+                    <span style={{ fontSize: 8 }}>{isAccentDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isAccentDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, maxHeight: 250, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceAccentFilter('All'); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Accents</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.accent).filter((a): a is string => !!a))).map(accent => (
+                        <div key={accent} onClick={() => { setVoiceAccentFilter(accent); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === accent ? 'var(--surface-2)' : 'transparent' }}>{accent}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Gender Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsGenderDropdownOpen(!isGenderDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceGenderFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceGenderFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceGenderFilter === 'All' ? '+ Gender' : "Gender | " + voiceGenderFilter}
+                    <span style={{ fontSize: 8 }}>{isGenderDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isGenderDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceGenderFilter('All'); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Genders</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.gender || v.labels?.Gender).filter((g): g is string => !!g))).map(gender => (
+                        <div key={gender} onClick={() => { setVoiceGenderFilter(gender); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === gender ? 'var(--surface-2)' : 'transparent' }}>{gender}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Age Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsAgeDropdownOpen(!isAgeDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceAgeFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceAgeFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceAgeFilter === 'All' ? '+ Age' : "Age | " + voiceAgeFilter}
+                    <span style={{ fontSize: 8 }}>{isAgeDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isAgeDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceAgeFilter('All'); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Ages</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.age || v.labels?.Age).filter((a): a is string => !!a))).map(age => (
+                        <div key={age} onClick={() => { setVoiceAgeFilter(age); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === age ? 'var(--surface-2)' : 'transparent' }}>{age}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+
+            </div>
+
+            {/* Voice list */}
+            <div className="hide-scrollbar" style={{ overflowY: 'auto', flex: 1, padding: '10px 12px', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+              {(() => {
+                const filtered = voices.filter(v => {
+                  const matchesSearch = !voiceSearch || v.name.toLowerCase().includes(voiceSearch.toLowerCase());
+                  const matchesCategory = voiceCategoryFilter === 'All' || v.labels?.use_case === voiceCategoryFilter || v.category === voiceCategoryFilter;
+                  const matchesLanguage = voiceLanguageFilter === 'All' || v.language === voiceLanguageFilter || v.labels?.language === voiceLanguageFilter;
+                  const matchesAccent = voiceAccentFilter === 'All' || v.labels?.accent === voiceAccentFilter;
+                  const matchesGender = voiceGenderFilter === 'All' || (v.labels?.gender || v.labels?.Gender) === voiceGenderFilter;
+                  const matchesAge = voiceAgeFilter === 'All' || (v.labels?.age || v.labels?.Age) === voiceAgeFilter;
+                  return matchesSearch && matchesCategory && matchesLanguage && matchesAccent && matchesGender && matchesAge;
+                });
+
+                if (isVoicesLoading) return <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted-2)', fontSize: 13 }}>Loading voices...</div>;
+                if (filtered.length === 0) return <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted-2)', fontSize: 13 }}>No voices match your filters</div>;
+
+                return filtered.map((v) => {
+                  const isSelected = v.voice_id === selectedVoiceId;
+                  const isPlaying = v.voice_id === playingPreviewId;
+                  const hasPreview = !!v.preview_url;
+                  return (
+                    <div
+                      key={v.voice_id}
+                      onClick={() => setSelectedVoiceId(v.voice_id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        padding: '10px 12px', borderRadius: 10, marginBottom: 4, cursor: 'pointer',
+                        border: isSelected ? '1px solid var(--fg)' : '1px solid transparent',
+                        background: isSelected ? 'var(--surface-2)' : 'transparent',
+                        transition: 'background 0.15s, border-color 0.15s',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        {/* Selection indicator */}
+                        <div style={{
+                          width: 16, height: 16, borderRadius: '50%', flexShrink: 0,
+                          border: `2px solid ${isSelected ? 'var(--fg)' : 'var(--border)'}`,
+                          background: isSelected ? 'var(--fg)' : 'transparent',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}>
+                          {isSelected && <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--bg)' }} />}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.name}</div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                            {v.category && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '1px 6px', borderRadius: 4, textTransform: 'capitalize' }}>{v.category}</span>}
+                            {v.labels?.accent && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '1px 6px', borderRadius: 4, textTransform: 'capitalize' }}>{v.labels.accent}</span>}
+                            {v.labels?.language && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '2px 6px', borderRadius: 4, textTransform: 'uppercase', fontWeight: 700 }}>{v.labels.language}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Preview play button */}
+                      <button
+                        onClick={(e) => { e.stopPropagation(); playPreview(v); }}
+                        disabled={!hasPreview}
+                        title={hasPreview ? (isPlaying ? 'Stop preview' : 'Play preview') : 'No preview available'}
+                        style={{
+                          flexShrink: 0, width: 30, height: 30, borderRadius: '50%',
+                          border: isPlaying ? 'none' : '1px solid var(--border)',
+                          background: isPlaying ? 'var(--fg)' : 'var(--surface)',
+                          color: isPlaying ? 'var(--bg)' : 'var(--muted-2)',
+                          cursor: hasPreview ? 'pointer' : 'not-allowed',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: 10, opacity: hasPreview ? 1 : 0.3,
+                          transition: 'background 0.15s, color 0.15s',
+                        }}
+                      >
+                        {isPlaying ? (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><rect width="10" height="10" rx="1" /></svg>
+                        ) : (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><polygon points="2,1 9,5 2,9" /></svg>
+                        )}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            {/* Settings + actions */}
+            <div style={{ borderTop: '1px solid var(--border)', padding: '14px 20px', flexShrink: 0 }}>
+              <label style={{ display: 'block', fontSize: 12, color: 'var(--muted-2)', marginBottom: 4 }}>TTS model family</label>
+              <select value={voiceTTSFamily} onChange={(e) => setVoiceTTSFamily(e.target.value)} style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', marginBottom: 12 }}>
                 <option>Flash</option>
                 <option>Standard</option>
                 <option>Neural</option>
               </select>
 
-              <div style={{ marginTop: 8 }}>
-                <label style={{ display: 'block', marginBottom: 6, color: 'var(--muted-2)' }}>Stability</label>
-                <input type="range" min={0} max={1} step={0.01} value={stability} onChange={(e) => setStability(parseFloat(e.target.value))} style={{ width: '100%' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted-2)' }}><span>More expressive</span><span>More consistent</span></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Stability <span style={{ float: 'right' }}>{stability.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={stability} onChange={(e) => setStability(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Speed <span style={{ float: 'right' }}>{speed.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={speed} onChange={(e) => setSpeed(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Similarity <span style={{ float: 'right' }}>{similarity.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={similarity} onChange={(e) => setSimilarity(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
               </div>
 
-              <div style={{ marginTop: 12 }}>
-                <label style={{ display: 'block', marginBottom: 6, color: 'var(--muted-2)' }}>Speed</label>
-                <input type="range" min={0} max={1} step={0.01} value={speed} onChange={(e) => setSpeed(parseFloat(e.target.value))} style={{ width: '100%' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted-2)' }}><span>Slower</span><span>Faster</span></div>
-              </div>
-
-              <div style={{ marginTop: 12 }}>
-                <label style={{ display: 'block', marginBottom: 6, color: 'var(--muted-2)' }}>Similarity</label>
-                <input type="range" min={0} max={1} step={0.01} value={similarity} onChange={(e) => setSimilarity(parseFloat(e.target.value))} style={{ width: '100%' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted-2)' }}><span>Low</span><span>High</span></div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                <button className="settings" onClick={() => setIsVoiceModalOpen(false)}>Cancel</button>
-                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); console.log('Voice settings saved', { selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity }); }}>Save</button>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button className="settings" onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }}>Cancel</button>
+                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); stopPreview(); console.log('Voice settings saved', { selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity }); }}>Save</button>
               </div>
             </div>
+
           </div>
         </div>
       )}
