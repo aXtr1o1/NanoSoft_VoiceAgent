@@ -74,6 +74,10 @@ async def delete_kb_from_elevenlabs(kb_id: str):
             headers=HEADERS
         )
     
+    if response.status_code == 404:
+        logger.warning(f"KB not found on ElevenLabs, skipping upstream delete | kb_id={kb_id}")
+        return
+
     if response.status_code not in [200, 204]:
         logger.error(f"Failed to delete KB | status={response.status_code}")
         raise HTTPException(status_code=response.status_code, detail=f"KB deletion failed: {response.text}")

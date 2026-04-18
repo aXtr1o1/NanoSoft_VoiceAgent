@@ -164,7 +164,7 @@ const DOT_COLOR: Record<TurnRole, string> = {
 };
 
 const ROLE_LABEL: Record<TurnRole, string> = {
-  user:  "User",
+  user: "User",
   agent: "Agent",
   error: "Error",
 };
@@ -202,10 +202,81 @@ function CloseIcon() {
 function DotsIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-      <circle cx="3"  cy="8" r="1.5" fill="currentColor" />
-      <circle cx="8"  cy="8" r="1.5" fill="currentColor" />
+      <circle cx="3" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.5" fill="currentColor" />
       <circle cx="13" cy="8" r="1.5" fill="currentColor" />
     </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+      <path d="M3 4h10M5 4V3a1 1 0 011-1h4a1 1 0 011 1v1M6 7v5M10 7v5M4 4v9a1 1 0 001 1h6a1 1 0 001-1V4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ConfirmationModal({
+  title,
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      onClick={onCancel}
+      style={{
+        position: "fixed", inset: 0,
+        background: "rgba(0,0,0,0.72)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 2000, padding: 20,
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg)",
+          borderRadius: 14,
+          border: "1px solid var(--border)",
+          width: "100%", maxWidth: 360,
+          padding: 24,
+          textAlign: "center",
+          boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+        }}
+      >
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700 }}>{title}</h3>
+        <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={onCancel}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--surface)",
+              color: "var(--fg)", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "none", background: "#ff4d4d",
+              color: "white", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -250,11 +321,13 @@ function HistoryModal({
   session,
   userId,
   onClose,
+  onSessionDelete,
 }: {
   agent: Agent;
   session: SessionEntry;
   userId: string;
   onClose: () => void;
+  onSessionDelete: (agentId: string, sessionId: string) => void;
 }) {
   const status = STATUS_CONFIG[session.status];
   const [activeTab, setActiveTab] = useState<"transcripts" | "data" | "More">("transcripts");
@@ -305,6 +378,11 @@ function HistoryModal({
     };
   }, [session.id, userId]);
 
+  const handleDelete = async () => {
+    onSessionDelete(agent.id, session.id);
+    onClose();
+  };
+
   return (
     <div
       onClick={onClose}
@@ -354,6 +432,20 @@ function HistoryModal({
           <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 20, background: status.bg, color: status.color, flexShrink: 0 }}>
             {status.label}
           </span>
+
+          <button
+            onClick={handleDelete}
+            style={{
+              width: 28, height: 28, borderRadius: "50%",
+              border: "1px solid rgba(255,0,60,0.2)", background: "rgba(255,0,60,0.05)",
+              color: "#ff5555", display: "flex", alignItems: "center",
+              justifyContent: "center", cursor: "pointer", flexShrink: 0, padding: 0,
+              marginRight: 4
+            }}
+            title="Delete this call"
+          >
+            <TrashIcon />
+          </button>
 
           <button
             onClick={onClose}
@@ -557,17 +649,19 @@ function SessionRow({
 // ─── AgentCard ────────────────────────────────────────────────────────────────
 
 const AGENT_MENU_ITEMS = [
-  { label: "Edit",         icon: "✎"  },
-  { label: "Retry agent",  icon: "↺"  },
-  { label: "Delete",       icon: "✕", danger: true },
+  { label: "Edit", icon: "✎" },
+  { label: "Retry agent", icon: "↺" },
+  { label: "Clear history", icon: "✕", danger: true },
 ];
 
 function AgentCard({
   agent,
   onSessionClick,
+  onAgentDelete,
 }: {
   agent: Agent;
   onSessionClick: (session: SessionEntry) => void;
+  onAgentDelete: (agentId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -587,7 +681,7 @@ function AgentCard({
         background: "var(--bg)",
         border: "1px solid var(--border)",
         borderRadius: 11,
-        overflow: "hidden",
+        // Removed overflow: hidden so the menu can be visible when closed.
         fontFamily: "system-ui, -apple-system, sans-serif",
       }}
     >
@@ -635,8 +729,8 @@ function AgentCard({
           {completedCount}/{agent.sessions.length} done
         </span>
 
-        {/* 3-dots button - only show when agent is expanded */}
-        {open && (
+        {/* 3-dots button - show if empty (to allow quick delete) OR if expanded */}
+        {(agent.sessions.length === 0 || open) && (
           <button
             onClick={handleDotsClick}
             onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2)")}
@@ -684,7 +778,13 @@ function AgentCard({
                 key={item.label}
                 role="button"
                 tabIndex={0}
-                onClick={(e) => { e.stopPropagation(); setMenuOpen(false); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  if (item.label === "Clear history") {
+                    onAgentDelete(agent.id);
+                  }
+                }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = item.danger ? "rgba(255,85,85,0.12)" : "var(--surface)")}
                 onMouseLeave={(e) => (e.currentTarget.style.background = "var(--bg)")}
                 style={{
@@ -731,6 +831,7 @@ function AgentCard({
 
 export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) {
   const [selected, setSelected] = useState<{ agent: Agent; session: SessionEntry } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ type: 'agent' | 'session', agentId: string, sessionId?: string } | null>(null);
   const [fetchedAgents, setFetchedAgents] = useState<Agent[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -800,12 +901,12 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
                   turns.length > 0
                     ? turns
                     : [
-                        {
-                          role: "agent",
-                          text: "No transcript available.",
-                          timestamp: formatSessionTime(c.created_at),
-                        },
-                      ],
+                      {
+                        role: "agent",
+                        text: "No transcript available.",
+                        timestamp: formatSessionTime(c.created_at),
+                      },
+                    ],
               } as SessionEntry;
             });
 
@@ -844,8 +945,79 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
     [agents, fetchedAgents]
   );
 
+  const handleDeleteAgent = async (agentId: string) => {
+    setConfirmDelete({ type: 'agent', agentId });
+  };
+
+  const executeDeleteAgent = async (agentId: string) => {
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+    try {
+      const response = await fetch(`${backendUrl}/conversations/by-agent/${agentId}?user_id=${userIdForHistory}`, {
+        method: "DELETE",
+        headers: createUserHeader(userIdForHistory),
+      });
+
+      if (response.ok) {
+        setFetchedAgents(prev => prev.map(a =>
+          a.id === agentId ? { ...a, sessions: [] } : a
+        ));
+      } else {
+        console.error("Failed to clear history.");
+      }
+    } catch (err) {
+      console.error("Clear history failed:", err);
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
+  const handleDeleteSession = async (agentId: string, sessionId: string) => {
+    setConfirmDelete({ type: 'session', agentId, sessionId });
+  };
+
+  const executeDeleteSession = async (agentId: string, sessionId: string) => {
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+    try {
+      const response = await fetch(`${backendUrl}/conversations/${sessionId}?user_id=${userIdForHistory}`, {
+        method: "DELETE",
+        headers: createUserHeader(userIdForHistory),
+      });
+
+      if (response.ok) {
+        setFetchedAgents(prev =>
+          prev.map(a =>
+            a.id === agentId
+              ? { ...a, sessions: a.sessions.filter(s => s.id !== sessionId) }
+              : a
+          )
+        );
+      } else {
+        console.error("Failed to delete session.");
+      }
+    } catch (err) {
+      console.error("Session delete failed:", err);
+      console.error("Error deleting session.");
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
   return (
     <div style={{ padding: "16px 0", display: "flex", flexDirection: "column", gap: 8, fontFamily: "system-ui, -apple-system, sans-serif" }}>
+      {confirmDelete && (
+        <ConfirmationModal
+          title={confirmDelete.type === 'agent' ? "Clear History" : "Delete Call History"}
+          message={confirmDelete.type === 'agent'
+            ? "Are you sure you want to clear all history for this agent? This action cannot be undone."
+            : "Are you sure you want to delete this specific call transcript? This action cannot be undone."
+          }
+          onConfirm={() => confirmDelete.type === 'agent'
+            ? executeDeleteAgent(confirmDelete.agentId)
+            : executeDeleteSession(confirmDelete.agentId, confirmDelete.sessionId!)
+          }
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
       <div style={{ fontSize: 11, fontWeight: 600, color: "var(--muted-2)", letterSpacing: "0.07em", textTransform: "uppercase", paddingBottom: 6 }}>
         Agent history — {displayAgents.length} agent{displayAgents.length !== 1 ? "s" : ""}
       </div>
@@ -873,6 +1045,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
           key={agent.id}
           agent={agent}
           onSessionClick={(session) => setSelected({ agent, session })}
+          onAgentDelete={handleDeleteAgent}
         />
       ))}
 
@@ -889,6 +1062,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
           session={selected.session}
           userId={userIdForHistory}
           onClose={() => setSelected(null)}
+          onSessionDelete={handleDeleteSession}
         />
       )}
     </div>

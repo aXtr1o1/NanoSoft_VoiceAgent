@@ -14,7 +14,18 @@ type DashboardProps = {
   agents: DashboardAgent[];
   isLoading: boolean;
   deployedBaseUrl: string;
+  onDeleteAgent?: (agentId: string) => void;
 };
+
+function DotsIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+      <circle cx="3" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="13" cy="8" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
 
 function resolveBaseUrl(deployedBaseUrl: string): string {
   const fromEnv = (deployedBaseUrl || "").trim().replace(/\/+$/, "");
@@ -44,10 +55,19 @@ function buildShareUrl(
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true
+  });
 }
 
-export default function Dashboard({ agents, isLoading, deployedBaseUrl }: DashboardProps) {
+export default function Dashboard({ agents, isLoading, deployedBaseUrl, onDeleteAgent }: DashboardProps) {
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const totalAgents = agents.length;
   const activeAgents = Math.max(1, Math.round(totalAgents * 0.78));
   const callsToday = totalAgents * 9;
@@ -55,6 +75,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
   const resolvedBaseUrl = resolveBaseUrl(deployedBaseUrl);
   const trafficBars = [30, 48, 42, 62, 70, 58, 76];
   const [animateIn, setAnimateIn] = useState(false);
+
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setAnimateIn(true));
     return () => {
@@ -201,46 +222,113 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl }: Dashbo
                 <th style={{ padding: "10px 8px", color: "var(--muted)" }}>Agent Name</th>
                 <th style={{ padding: "10px 8px", color: "var(--muted)" }}>URL</th>
                 <th style={{ padding: "10px 8px", color: "var(--muted)" }}>Created At</th>
+                <th style={{ padding: "10px 8px", color: "var(--muted)", width: 40 }}></th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td style={{ padding: "12px 8px", color: "var(--muted)" }} colSpan={3}>Loading agents...</td>
+                  <td style={{ padding: "12px 8px", color: "var(--muted)" }} colSpan={4}>Loading agents...</td>
                 </tr>
               ) : agents.length === 0 ? (
                 <tr>
-                  <td style={{ padding: "12px 8px", color: "var(--muted)" }} colSpan={3}>No agents created yet.</td>
+                  <td style={{ padding: "12px 8px", color: "var(--muted)" }} colSpan={4}>No agents created yet.</td>
                 </tr>
               ) : (
-                agents.map((agent) => {
-                  const shareUrl = buildShareUrl(
-                    resolvedBaseUrl,
-                    agent.elevenlabs_agent_id,
-                    agent.user_id
-                  );
-                  return (
-                    <tr key={agent.id} style={{ borderBottom: "1px solid var(--border)", transition: "background 180ms ease" }}>
-                      <td style={{ padding: "10px 8px", color: "var(--fg)", fontWeight: 600 }}>{agent.name}</td>
-                      <td style={{ padding: "10px 8px", color: "var(--fg)" }}>
-                        {shareUrl ? (
-                          <a
-                            href={shareUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => localStorage.setItem("ns_last_agent_name", agent.name || "")}
-                            style={{ color: "var(--fg)", textDecoration: "underline", fontWeight: 600, transition: "opacity 180ms ease", opacity: 0.85 }}
+                [...agents]
+                  .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+                  .map((agent) => {
+                    const shareUrl = buildShareUrl(
+                      resolvedBaseUrl,
+                      agent.elevenlabs_agent_id,
+                      agent.user_id
+                    );
+                    return (
+                      <tr key={agent.id} style={{ borderBottom: "1px solid var(--border)", transition: "background 180ms ease" }}>
+                        <td style={{ padding: "10px 8px", color: "var(--fg)", fontWeight: 600 }}>{agent.name}</td>
+                        <td style={{ padding: "10px 8px", color: "var(--fg)" }}>
+                          {shareUrl ? (
+                            <a
+                              href={shareUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => localStorage.setItem("ns_last_agent_name", agent.name || "")}
+                              style={{ color: "var(--fg)", textDecoration: "underline", fontWeight: 600, transition: "opacity 180ms ease", opacity: 0.85 }}
+                            >
+                              {shareUrl}
+                            </a>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                        <td style={{ padding: "10px 8px", color: "var(--muted)" }}>{formatDate(agent.created_at)}</td>
+                        <td style={{ padding: "10px 8px", textAlign: "right", position: "relative" }}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuOpenId(menuOpenId === agent.id ? null : agent.id);
+                            }}
+                            onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                            onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                            style={{
+                              width: 26, height: 26, borderRadius: 6,
+                              border: "none", background: "transparent",
+                              color: "var(--muted-2)",
+                              display: "flex", alignItems: "center", justifyContent: "center",
+                              cursor: "pointer", transition: "background 0.1s", padding: 0,
+                              marginLeft: "auto"
+                            }}
                           >
-                            {shareUrl}
-                          </a>
-                        ) : (
-                          "-"
-                        )}
-                      </td>
-                      <td style={{ padding: "10px 8px", color: "var(--muted)" }}>{formatDate(agent.created_at)}</td>
-                    </tr>
-                  );
-                })
+                            <DotsIcon />
+                          </button>
+
+                          {menuOpenId === agent.id && (
+                            <>
+                              <div
+                                style={{ position: "fixed", inset: 0, zIndex: 90 }}
+                                onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); }}
+                              />
+                              <div
+                                style={{
+                                  position: "absolute", right: 8, top: 32,
+                                  background: "var(--bg)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: 8,
+                                  boxShadow: "var(--shadow)",
+                                  minWidth: 100,
+                                  zIndex: 100,
+                                  overflow: "hidden",
+                                  textAlign: "left"
+                                }}
+                              >
+                                <div
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMenuOpenId(null);
+                                    if (onDeleteAgent) onDeleteAgent(agent.id);
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,85,85,0.12)"}
+                                  onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                  style={{
+                                    display: "flex", alignItems: "center", gap: 8,
+                                    padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                    color: "#ff5555",
+                                    cursor: "pointer", background: "var(--bg)",
+                                    transition: "background 0.1s",
+                                  }}
+                                >
+                                  <span style={{ fontSize: 12 }}>✕</span>
+                                  Delete
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
               )}
             </tbody>
           </table>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List, Optional
@@ -145,11 +145,39 @@ def get_knowledge_base(kb_id: UUID, user_id: UUID, db: Session = Depends(get_db)
         logger.warning(f"KB not found | kb_id={kb_id}")
         raise HTTPException(status_code=404, detail="KB not found")
     
+@router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)
+def rename_knowledge_base(
+    kb_id: UUID, 
+    user_id: UUID = Query(...), 
+    name: str = Form(...), 
+    db: Session = Depends(get_db)
+):
+    """Rename a KB in the local database"""
+    logger.info(f"Renaming KB | kb_id={kb_id} | user_id={user_id} | new_name={name}")
+    
+    kb = db.query(KnowledgeBase).filter(
+        KnowledgeBase.id == kb_id,
+        KnowledgeBase.user_id == user_id
+      ).first()
+    
+    if not kb:
+        logger.warning(f"KB not found for rename | kb_id={kb_id}")
+        raise HTTPException(status_code=404, detail="KB not found")
+        
+    kb.name = name
+    db.commit()
+    db.refresh(kb)
+    
+    logger.info(f"KB renamed successfully | kb_id={kb_id}")
     return kb
 
 
 @router.delete("/{kb_id}")
-async def delete_knowledge_base(kb_id: UUID, user_id: UUID, db: Session = Depends(get_db)):
+async def delete_knowledge_base(
+    kb_id: UUID, 
+    user_id: UUID = Query(...), 
+    db: Session = Depends(get_db)
+):
     """Delete a KB (from both DB and ElevenLabs)"""
     logger.info(f"Deleting KB | kb_id={kb_id} | user_id={user_id}")
     
