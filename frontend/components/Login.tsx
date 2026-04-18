@@ -7,6 +7,16 @@ interface LoginProps {
   onLogin: (userData: { userName: string; userId: string }) => void;
 }
 
+function normalizeBaseUrl(raw: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  const noTrailing = s.replace(/\/+$/, "");
+  // If someone sets BACKEND_URL as "13.127.0.1" or "dev.axtr.in/voiceagent",
+  // `fetch()` treats it as a relative path. Force absolute URL.
+  if (/^https?:\/\//i.test(noTrailing)) return noTrailing;
+  return `https://${noTrailing.replace(/^\/+/, "")}`;
+}
+
 export default function Login({ onLogin }: LoginProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -29,16 +39,11 @@ export default function Login({ onLogin }: LoginProps) {
       let effectiveUserId = "";
       let usedBackend = "";
 
-      const primary = (process.env.NEXT_PUBLIC_BACKEND_URL || "").trim();
-      const fallback = (process.env.NEXT_PUBLIC_FALLBACK_BACKEND_URL || "").trim();
+      const primary = normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
+      const fallback = normalizeBaseUrl(process.env.NEXT_PUBLIC_FALLBACK_BACKEND_URL || "");
       const candidates = [] as string[];
-      if (primary) candidates.push(primary.replace(/\/$/, ""));
-      if (fallback) {
-        const fallbackUrl = fallback.replace(/\/$/, "");
-        if (!candidates.includes(fallbackUrl)) {
-          candidates.push(fallbackUrl);
-        }
-      }
+      if (primary) candidates.push(primary);
+      if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
 
       for (const base of candidates) {
         try {
@@ -83,7 +88,7 @@ export default function Login({ onLogin }: LoginProps) {
 
           (async () => {
             try {
-              const base = usedBackend || (process.env.NEXT_PUBLIC_BACKEND_URL || "").replace(/\/$/, "");
+              const base = usedBackend || normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
               if (base && effectiveUserId) {
                 await fetch(`${base}/users/${encodeURIComponent(effectiveUserId)}`, {
                   method: "GET",
