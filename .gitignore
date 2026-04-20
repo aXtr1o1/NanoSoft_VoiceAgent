@@ -1,0 +1,74 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+#backend
+backend/__pycache__/
+
+# FastAPI / Uvicorn
+*.log
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+pip-wheel-metadata/
+
+# Test / typecheck / lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# VSCode / Cursor / IDE
+.vscode/
+.idea/
+.cursor/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+!*.env.example
+
+# Database / data
+*.sqlite3
+*.db
+*.db-*
+
+# Node / frontend (for future dashboard)
+node_modules/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.yarn/
+.yarnrc.yml
+
+# Next.js build output / caches
+.next/
+out/
+.turbo/
+.vercel/
+
+# App logs / generated transcripts
+logs/
+frontend/logs/
+
