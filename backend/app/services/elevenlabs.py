@@ -227,9 +227,10 @@ async def create_elevenlabs_agent(
     name: str,
     admin_custom_prompt: str,
     voice_id: str,
-    
     data_collection_fields: list,
-    knowledge_base_ids: List[str] = []
+    knowledge_base_ids: List[str] = [],
+    language: Optional[str] = None,
+    selected_llm: Optional[str] = None,
 ) -> str:
     """
     Creates a new FM voice agent on ElevenLabs.
@@ -261,6 +262,7 @@ async def create_elevenlabs_agent(
             "agent": {
                 "prompt": {
                     "prompt": merged_prompt,
+                    "llm": selected_llm or "gpt-4o",
                     "tool_ids": tool_ids,
                     **(
                         {
@@ -273,7 +275,7 @@ async def create_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "language": "en",
+                "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
@@ -283,7 +285,8 @@ async def create_elevenlabs_agent(
                 }
             },
             "tts": {
-                "voice_id": voice_id
+                "voice_id": voice_id,
+                "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             }
         },
         "platform_settings": {
@@ -337,7 +340,9 @@ async def update_elevenlabs_agent(
     admin_custom_prompt: str,
     voice_id: str,
     data_collection_fields: list,
-    knowledge_base_ids: List[str] = []
+    knowledge_base_ids: List[str] = [],
+    language: Optional[str] = None,
+    selected_llm: Optional[str] = None,
 ):
     """Updates an existing ElevenLabs agent. Re-merges prompt and re-creates tools."""
     logger.info(f"Updating ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
@@ -351,6 +356,7 @@ async def update_elevenlabs_agent(
             "agent": {
                 "prompt": {
                     "prompt": merged_prompt,
+                    "llm": selected_llm or "gpt-4o",
                     "tool_ids": tool_ids,
                     **(
                         {
@@ -363,7 +369,7 @@ async def update_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "language": "en",
+                "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
@@ -373,7 +379,8 @@ async def update_elevenlabs_agent(
                 }
             },
              "tts": {
-                "voice_id": voice_id
+                "voice_id": voice_id,
+                "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             }
         },
         "platform_settings": {
@@ -499,10 +506,153 @@ async def fetch_voices() -> list:
             "name":        v.get("name"),
             "category":    v.get("category"),
             "preview_url": v.get("preview_url"),
-            "labels":      v.get("labels", {})
+            "labels":      v.get("labels", {}),
+            "language":    v.get("language")
         }
         for v in voices
     ]
+
+
+async def fetch_models() -> list:
+    """Fetches available conversational models dynamically from ElevenLabs."""
+    logger.info("Fetching ElevenLabs conversational LLMs dynamically")
+    url = f"{ELEVENLABS_BASE_URL}/convai/llm/list"
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.get(url, headers=HEADERS)
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
+    if response.status_code != 200:
+        logger.error(f"Failed to fetch models | status={response.status_code}")
+        raise HTTPException(status_code=502, detail="Failed to fetch ElevenLabs models.")
+    data = response.json()
+    llms_list = data.get("llms", [])
+    prices_list = data.get("llm_prices", [])
+    
+    # Map prices by model ID (llm)
+    prices_map = {p.get("llm"): p.get("price_per_minute") for p in prices_list if p.get("llm")}
+
+    result = []
+    for item in llms_list:
+        llm_id = item.get("llm")
+
+        # ── Filter 1: skip blank or alias IDs ────────────────────────────────
+        if not llm_id or "@" in llm_id or "-latest" in llm_id:
+            continue
+
+        # ── Filter 2: skip checkpoint/snapshot versions ───────────────────────
+        # ElevenLabs hides is_checkpoint=True models from their dashboard
+        if item.get("is_checkpoint") is True:
+            continue
+
+        # ── Filter 3: skip deprecated models ─────────────────────────────────
+        if item.get("deprecation_info") is not None:
+            continue
+
+        # ── Name: build display name from ID (no name field in API) ──────────
+        # Handle patterns like: gpt-4o-mini, claude-sonnet-4-5, gemini-1.5-pro
+        parts = llm_id.replace("_", "-").split("-")
+        name_parts = []
+        i = 0
+        while i < len(parts):
+            p = parts[i]
+            # Join consecutive digit segments with a dot (e.g. "4","5" → "4.5")
+            if i + 1 < len(parts) and parts[i].isdigit() and parts[i + 1].isdigit():
+                name_parts.append(f"{parts[i]}.{parts[i + 1]}")
+                i += 2
+                continue
+            # Uppercase known acronyms, title-case everything else
+            upper = {"gpt", "llm", "oss", "o1", "o3", "o4"}
+            if p.lower() in upper:
+                name_parts.append(p.upper())
+            else:
+                name_parts.append(p.capitalize() if not any(c.isdigit() for c in p) else p)
+            i += 1
+        name = " ".join(name_parts)
+
+        # ── Provider grouping ─────────────────────────────────────────────────
+        lid = llm_id.lower()
+        if "gpt" in lid or "o1" in lid or "o3" in lid or "o4" in lid:
+            if "oss" not in lid:
+                provider = "OpenAI"
+            else:
+                provider = "Open Source"
+        elif "claude" in lid:
+            provider = "Anthropic"
+        elif "gemini" in lid:
+            provider = "Google"
+        elif "llama" in lid or "mistral" in lid or "oss" in lid:
+            provider = "Open Source"
+        else:
+            provider = "ElevenLabs"
+
+        price_val = prices_map.get(llm_id)
+        price_str = f"${price_val}/min" if price_val is not None else "Realtime"
+
+        result.append({
+            "id": llm_id,
+            "name": name,
+            "description": f"Context: {item.get('max_context_limit', 'N/A')}",
+            "type": provider,
+            "latency": "Live",
+            "price": price_str,
+        })
+
+    logger.info(f"Fetched {len(result)} LLM models (filtered from {len(llms_list)} raw)")
+    return sorted(result, key=lambda x: x["type"])
+
+async def fetch_languages() -> list:
+    """Fetches languages dynamically and filters to match ElevenLabs Conversational AI exactly.
+    The agent platform supports a specific subset of 32 high-quality languages.
+    """
+    logger.info("Fetching ElevenLabs supported languages dynamically")
+    url = f"{ELEVENLABS_BASE_URL}/models"
+    try:
+        async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
+            response = await client.get(url, headers=HEADERS)
+    except (httpx.RequestError, httpx.TimeoutException) as e:
+        _raise_elevenlabs_unreachable(e)
+
+    if response.status_code != 200:
+        logger.error(f"Failed to fetch models for languages | status={response.status_code}")
+        raise HTTPException(status_code=502, detail="Failed to fetch languages.")
+
+    models = response.json()
+    lang_map = {}
+
+    # The exact list of 32 languages supported in ElevenLabs Conversational AI (Agents)
+    supported_convai_ids = {
+        "ar", "bg", "zh", "hr", "cs", "da", "nl", "en", "fil", "fi", "fr", "de",
+        "el", "hu", "hi", "id", "it", "ja", "ko", "ms", "no", "pl", "pt", "ro",
+        "ru", "sk", "es", "sv", "ta", "tr", "uk", "vi"
+    }
+
+    for model in models:
+        # We only care about multilingual models that underpin the agent platform
+        if "multilingual" not in model.get("model_id", "").lower():
+            continue
+
+        for ml in (model.get("languages") or []):
+            lang_id = ml.get("language_id")
+            lang_name = ml.get("name")
+            if lang_id in supported_convai_ids and lang_name:
+                # Store or update name (preferring names already in map to avoid duplicates)
+                if lang_id not in lang_map:
+                    lang_map[lang_id] = lang_name
+
+    result = [{"language": lid, "name": lname} for lid, lname in lang_map.items()]
+
+    # Sort alphabetical
+    sorted_list = sorted(result, key=lambda x: x["name"])
+
+    # Pinned English to Index 0
+    english = [l for l in sorted_list if l["language"] == "en"]
+    others = [l for l in sorted_list if l["language"] != "en"]
+    
+    final_list = english + others
+    logger.info(f"Filtered to {len(final_list)} Conversational AI languages")
+    return final_list
+
 
 
 # ─── Delete Agent ─────────────────────────────────────────────────────────────
@@ -519,6 +669,10 @@ async def delete_elevenlabs_agent(elevenlabs_agent_id: str):
             )
     except (httpx.RequestError, httpx.TimeoutException) as e:
         _raise_elevenlabs_unreachable(e)
+
+    if response.status_code == 404:
+        logger.warning(f"Agent not found on ElevenLabs, skipping upstream delete | elevenlabs_agent_id={elevenlabs_agent_id}")
+        return
 
     if response.status_code not in [200, 204]:
         logger.error(f"Failed to delete agent | status={response.status_code}")

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
 import DashboardView from "./components/Dashboard";
@@ -12,6 +12,9 @@ type VoiceOption = {
   voice_id: string;
   name: string;
   category?: string;
+  language?: string;
+  preview_url?: string;
+  labels?: Record<string, string>;
 };
 
 type KnowledgeBaseOption = {
@@ -20,6 +23,21 @@ type KnowledgeBaseOption = {
   elevenlabs_kb_id: string;
   type: string;
   created_at: string;
+};
+
+type ModelOption = {
+  id: string;
+  name: string;
+  description?: string;
+  desc?: string;
+  type?: string;
+  latency?: string;
+  price?: string;
+};
+
+type LanguageOption = {
+  language: string;
+  name: string;
 };
 
 type DbAgent = {
@@ -31,13 +49,76 @@ type DbAgent = {
   updated_at: string;
 };
 
+function ConfirmationModal({
+  title,
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      onClick={onCancel}
+      style={{
+        position: "fixed", inset: 0,
+        background: "rgba(0,0,0,0.72)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 2000, padding: 20,
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg)",
+          borderRadius: 14,
+          border: "1px solid var(--border)",
+          width: "100%", maxWidth: 360,
+          padding: 24,
+          textAlign: "center",
+          boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+        }}
+      >
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
+        <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={onCancel}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--surface)",
+              color: "var(--fg)", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "none", background: "#ff4d4d",
+              color: "white", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlUserHeader = typeof window !== 'undefined' ? getUserIdFromUrl(new URL(window.location.href)) : null;
   const userId = urlUserHeader?.["user-id"] || searchParams.get("user_id") || "";
 
-  const [language, setLanguage] = useState("English");
+  const [language, setLanguage] = useState("en");
   const [agentName, setAgentName] = useState("NanoSoft Agent");
   const [greetingMode, setGreetingMode] = useState("Standard Greeting Message");
   const [greetingMessage, setGreetingMessage] = useState(
@@ -57,559 +138,818 @@ function DashboardContent() {
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [showValidationGlow, setShowValidationGlow] = useState(false);
   const callDropdownRef = useRef<HTMLDivElement | null>(null);
-    const handleSelectLLM = (name: string) => {
-      console.log("Selected LLM", name);
+  const handleSelectLLM = (name: string) => {
+    console.log("Selected LLM", name);
+  };
+
+  const parseDataCollectionFields = () => {
+    const lines = dataFieldsInput
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+
+    return Array.from(new Set(lines));
+  };
+
+
+  // LLM modal state
+  const [isLLMModalOpen, setIsLLMModalOpen] = useState(false);
+  const [backupMode, setBackupMode] = useState<"Models" | "Custom" | "Disabled">("Models");
+  const [selectedLLM, setSelectedLLM] = useState("");
+  const [selectedLLMId, setSelectedLLMId] = useState("");
+  const [temperature, setTemperature] = useState(0.2);
+  const [thinkingBudget, setThinkingBudget] = useState(false);
+  const [tokenLimit, setTokenLimit] = useState(-1);
+  const [modelSearch, setModelSearch] = useState('');
+  const [customModels, setCustomModels] = useState<Array<{ id: string, name: string, desc?: string, latency?: string, price?: string }>>([]);
+  const [newModelName, setNewModelName] = useState('');
+  const [showModelList, setShowModelList] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playingPreviewIdRef = useRef<string | null>(null);
+  const [playingPreviewId, setPlayingPreviewId] = useState<string | null>(null);
+
+  const stopPreview = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    playingPreviewIdRef.current = null;
+    setPlayingPreviewId(null);
+  }, []);
+
+  const playPreview = useCallback((voice: VoiceOption) => {
+    if (!voice.preview_url) return;
+
+    // If this voice is already playing — stop it
+    if (playingPreviewIdRef.current === voice.voice_id) {
+      stopPreview();
+      return;
+    }
+
+    // Stop whatever is currently playing
+    stopPreview();
+
+    const audio = new Audio(voice.preview_url);
+    audioRef.current = audio;
+    playingPreviewIdRef.current = voice.voice_id;
+    setPlayingPreviewId(voice.voice_id);
+
+    audio.play().catch(() => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
+    });
+    audio.onended = () => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
     };
-
-    const parseDataCollectionFields = () => {
-      const lines = dataFieldsInput
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-
-      return Array.from(new Set(lines));
+    audio.onerror = () => {
+      playingPreviewIdRef.current = null;
+      setPlayingPreviewId(null);
     };
+  }, [stopPreview]);
 
-    const getMissingRequiredFields = () => {
-      const missing: string[] = [];
-      const parsedDataFields = parseDataCollectionFields();
+  // Cleanup audio on unmount
+  useEffect(() => () => stopPreview(), [stopPreview]);
 
-      if (!userId) missing.push("user_id");
-      if (!agentName.trim()) missing.push("name");
-      if (!rulesAndTone.trim()) missing.push("system_prompt");
-      if (!selectedVoiceId) missing.push("voice_id");
-      if (parsedDataFields.length === 0) missing.push("data_fields");
+  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+  const [isVoicesLoading, setIsVoicesLoading] = useState(true);
+  const [selectedVoiceId, setSelectedVoiceId] = useState("");
+  const [voiceTTSFamily, setVoiceTTSFamily] = useState('Flash');
+  const [stability, setStability] = useState(0.5);
+  const [speed, setSpeed] = useState(0.5);
+  const [similarity, setSimilarity] = useState(0.8);
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [languages, setLanguages] = useState<LanguageOption[]>([]);
+  const [isModelsLoading, setIsModelsLoading] = useState(true);
+  const [isLanguagesLoading, setIsLanguagesLoading] = useState(true);
+  const [voiceSearch, setVoiceSearch] = useState("");
+  const [voiceCategoryFilter, setVoiceCategoryFilter] = useState("All");
+  const [voiceLanguageFilter, setVoiceLanguageFilter] = useState("All");
+  const [voiceAccentFilter, setVoiceAccentFilter] = useState("All");
+  const [voiceGenderFilter, setVoiceGenderFilter] = useState("All");
+  const [voiceAgeFilter, setVoiceAgeFilter] = useState("All");
+  const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
+  const [isLanguageDropdownOpen, setIsLanguageDropdownOpen] = useState(false);
+  const [isAccentDropdownOpen, setIsAccentDropdownOpen] = useState(false);
+  const [isGenderDropdownOpen, setIsGenderDropdownOpen] = useState(false);
+  const [isAgeDropdownOpen, setIsAgeDropdownOpen] = useState(false);
 
-      return missing;
-    };
 
-    const showRequiredFieldsWarning = (missing: string[]) => {
-      setMissingFields(missing);
-      setShowValidationGlow(true);
-      setTimeout(() => {
-        setShowValidationGlow(false);
-        setMissingFields([]);
-      }, 1500);
-      setView("config");
-    };
+  // Theme (light/dark)
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [popupMessage, setPopupMessage] = useState("");
+  const [isPopupOpen, setIsPopupOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-    const requiredGlowStyle = showValidationGlow
-      ? {
-          border: "1px solid rgba(255, 0, 60, 0.85)",
-          boxShadow: "0 0 0 1px rgba(255,0,60,0.35), 0 0 20px rgba(255,0,60,0.35)",
-          borderRadius: 10,
-        }
-      : undefined;
+  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
+  const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
 
-    const getFieldGlowStyle = (keys: string[]) => {
-      if (!showValidationGlow) return undefined;
-      const isMissing = keys.some((key) => missingFields.includes(key));
-      return isMissing ? requiredGlowStyle : undefined;
-    };
+  const refreshAgentData = useCallback(() => {
+    if (!BACKEND_URL) return;
 
-    const handleSaveAgent = async () => {
-      const missing = getMissingRequiredFields();
-
-      if (missing.length > 0) {
-        showRequiredFieldsWarning(missing);
-        return;
-      }
-
-      setMissingFields([]);
-
-      const selectedKbIds = Array.from(
-        new Set(
-          knowledgeBases
-            .filter((kb) => selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id))
-            .map((kb) => kb.elevenlabs_kb_id)
-        )
-      );
-
-      const payload = {
-        user_id: userId,
-        name: agentName.trim(),
-        admin_custom_prompt: rulesAndTone.trim(),
-        voice_id: selectedVoiceId,
-        data_collection_fields: parseDataCollectionFields(),
-        knowledge_base_ids: selectedKbIds,
-        knowledge_base_id: selectedKbIds[0] || ""
-      };
-
-      setIsCallingAgent(true);
-      try {
-        const response = await fetch(`${BACKEND_URL}/agents`, {
-          method: "POST",
-          headers: {
-            ...createUserHeader(userId),
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(errorText || "Failed to save agent");
-        }
-
-        const data = await response.json();
-        const createdAgentId = data?.elevenlabs_agent_id || "";
-        if (createdAgentId) {
-          localStorage.setItem("ns_last_agent_id", createdAgentId);
-        }
-        setDbAgents((prev) => {
-          const next = [data as DbAgent, ...prev.filter((a) => a.id !== data.id)];
-          return next;
-        });
-        console.log("Agent saved successfully:", data);
-        showPopupMessage("Agent saved successfully.");
-      } catch (error) {
-        console.error("Save failed:", error);
-        showPopupMessage("Failed to save agent. Check required fields and backend logs.");
-      } finally {
-        setIsCallingAgent(false);
-      }
-    };
-
-    const handleCallAgent = () => {
-      setIsCallDropdownOpen((prev) => !prev);
-    };
-
-    const handleSelectAgentFromDropdown = (agent: DbAgent) => {
-      const selectedAgentId = agent.elevenlabs_agent_id || "";
-      if (!selectedAgentId) {
-        showPopupMessage("Selected agent id is missing.");
-        return;
-      }
-      localStorage.setItem("ns_last_agent_id", selectedAgentId);
-      localStorage.setItem("ns_last_agent_name", agent.name || "");
-      if (userId) {
-        sessionStorage.setItem("nanosoft_user_id", userId);
-      }
-      setIsCallDropdownOpen(false);
-
-      router.push(
-        `/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`
-      );
-    };
-
-    // LLM modal state
-    const [isLLMModalOpen, setIsLLMModalOpen] = useState(false);
-    const [backupMode, setBackupMode] = useState<"Models"|"Custom"|"Disabled">("Models");
-    const [selectedLLM, setSelectedLLM] = useState("Gemini 2.5 Flash");
-    const [temperature, setTemperature] = useState(0.2);
-    const [thinkingBudget, setThinkingBudget] = useState(false);
-    const [tokenLimit, setTokenLimit] = useState(-1);
-    const [modelSearch, setModelSearch] = useState('');
-    const [customModels, setCustomModels] = useState<Array<{id:string,name:string,desc?:string,latency?:string,price?:string}>>([]);
-    const [newModelName, setNewModelName] = useState('');
-    const [showModelList, setShowModelList] = useState(false);
-    const searchRef = useRef<HTMLInputElement | null>(null);
-    // Voice modal state
-    const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
-    const [voices, setVoices] = useState<VoiceOption[]>([]);
-    const [isVoicesLoading, setIsVoicesLoading] = useState(true);
-    const [selectedVoiceId, setSelectedVoiceId] = useState("");
-    const [voiceTTSFamily, setVoiceTTSFamily] = useState('Flash');
-    const [stability, setStability] = useState(0.5);
-    const [speed, setSpeed] = useState(0.5);
-    const [similarity, setSimilarity] = useState(0.8);
-
-    // Theme (light/dark)
-    const [theme, setTheme] = useState<'light'|'dark'>('dark');
-    const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-    const [popupMessage, setPopupMessage] = useState("");
-    const [isPopupOpen, setIsPopupOpen] = useState(false);
-
-    const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
-    const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
-
-    // Central theme applier: updates localStorage, DOM classes and state immediately
-    const applyTheme = (t: 'light'|'dark') => {
-      if (typeof window === 'undefined') return;
-      try {
-        localStorage.setItem('ns_theme', t);
-        // add class on html and body for broad selector coverage
-        document.documentElement.classList.remove('theme-light', 'theme-dark');
-        document.documentElement.classList.add(t === 'dark' ? 'theme-dark' : 'theme-light');
-        document.body.classList.remove('theme-light', 'theme-dark');
-        document.body.classList.add(t === 'dark' ? 'theme-dark' : 'theme-light');
-        setTheme(t);
-        console.log('applyTheme -> applied', t);
-      } catch {
-        console.warn("applyTheme failed");
-      }
-    };
-
-    const showPopupMessage = (message: string) => {
-      setPopupMessage(message);
-      setIsPopupOpen(true);
-    };
-
-    // Initialize theme on mount
-    useEffect(() => {
-      if (typeof window === 'undefined') return;
-      const t = localStorage.getItem('ns_theme');
-      if (t === 'dark' || t === 'light') applyTheme(t as 'light'|'dark');
-      else applyTheme('dark');
-    }, []);
-
-    useEffect(() => {
-      if (!userId) {
-        return;
-      }
-
-      let mounted = true;
-
-      fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-  headers: createUserHeader(userId),
-})
-        .then((response) => {
-          if (!mounted) return;
-          if (response.ok) {
-            console.log(`Backend connected: ${BACKEND_URL}`);
-          } else {
-            console.warn(`Backend returned an error: ${BACKEND_URL}`);
-          }
-        })
-        .catch(() => {
-          if (mounted) {
-            console.warn(`Backend connection failed: ${BACKEND_URL}`);
-          }
-        });
-
-      return () => {
-        mounted = false;
-      };
-    }, [BACKEND_URL, userId]);
-
-    useEffect(() => {
-      if (!userId) {
-        console.warn('user_id is missing from the URL');
-        return;
-      }
-
-      let mounted = true;
-
-      fetch(`${BACKEND_URL}/users/${userId}`, {
-        headers: createUserHeader(userId),
+    // Voices
+    setIsVoicesLoading(true);
+    fetch(`${BACKEND_URL}/voices`, {
+      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+    })
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.voices) ? data.voices : [];
+        setVoices(list);
+        if (list.length > 0) setSelectedVoiceId(prev => prev || list[0].voice_id);
       })
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error('Failed to load user');
-          }
-          return response.json();
-        })
-        .then((data) => {
-          if (!mounted) return;
-          console.log(`User connected from backend: ${data.name || 'Unknown'} (${userId})`);
-        })
-        .catch(() => {
-          if (!mounted) return;
-          console.warn(`User not found in backend for user_id: ${userId}`);
-        });
+      .catch(() => setVoices([]))
+      .finally(() => setIsVoicesLoading(false));
 
-      return () => {
-        mounted = false;
-      };
-    }, [BACKEND_URL, userId]);
-
-    useEffect(()=>{
-      if (isLLMModalOpen && showModelList && searchRef.current) {
-        searchRef.current.focus();
-      }
-    },[isLLMModalOpen, showModelList]);
-
-    useEffect(() => {
-      const onMouseDown = (event: MouseEvent) => {
-        if (!callDropdownRef.current) return;
-        const target = event.target as Node;
-        if (!callDropdownRef.current.contains(target)) {
-          setIsCallDropdownOpen(false);
-        }
-      };
-
-      document.addEventListener("mousedown", onMouseDown);
-      return () => {
-        document.removeEventListener("mousedown", onMouseDown);
-      };
-    }, []);
-
-    useEffect(() => {
-      if (!userId) {
-        setDbAgents([]);
-        return;
-      }
-
-      let mounted = true;
-      setIsDbAgentsLoading(true);
-
-      fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-        headers: createUserHeader(userId),
+    // Models
+    setIsModelsLoading(true);
+    fetch(`${BACKEND_URL}/voices/models`, {
+      headers: { "ngrok-skip-browser-warning": "true" }
+    })
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.models) ? data.models : [];
+        setModels(list);
       })
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error("Failed to load agents");
-          }
-          return response.json();
-        })
-        .then((data) => {
-          if (!mounted) return;
-          const list = Array.isArray(data) ? (data as DbAgent[]) : [];
-          setDbAgents(list);
-        })
-        .catch(() => {
-          if (!mounted) return;
-          setDbAgents([]);
-          console.warn("Failed to fetch created agents from backend");
-        })
-        .finally(() => {
-          if (!mounted) return;
-          setIsDbAgentsLoading(false);
-        });
+      .catch(() => setModels([]))
+      .finally(() => setIsModelsLoading(false));
 
-      return () => {
-        mounted = false;
-      };
-    }, [BACKEND_URL, userId]);
+    // Languages
+    setIsLanguagesLoading(true);
+    fetch(`${BACKEND_URL}/voices/languages`, {
+      headers: { "ngrok-skip-browser-warning": "true" }
+    })
+      .then(res => res.json())
+      .then(data => {
+        const list = Array.isArray(data?.languages) ? data.languages : [];
+        setLanguages(list);
+      })
+      .catch(() => setLanguages([]))
+      .finally(() => setIsLanguagesLoading(false));
 
-    useEffect(() => {
-      if (!BACKEND_URL || !userId) {
-        setKnowledgeBases([]);
-        return;
-      }
-
-      let mounted = true;
+    if (userId) {
+      // Knowledge Bases
       setIsKnowledgeBasesLoading(true);
-
       fetch(`${BACKEND_URL}/knowledge-bases?user_id=${encodeURIComponent(userId)}`, {
         headers: createUserHeader(userId),
       })
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error("Failed to load knowledge bases");
-          }
-          return response.json();
-        })
-        .then((data) => {
-          if (!mounted) return;
+        .then(res => res.json())
+        .then(data => {
           const list = Array.isArray(data) ? (data as KnowledgeBaseOption[]) : [];
           setKnowledgeBases(list);
-          setSelectedKnowledgeBaseIds((prev) => {
-            const validSelected = prev.filter((kbId) => list.some((kb) => kb.elevenlabs_kb_id === kbId));
-            if (validSelected.length > 0) {
-              return validSelected;
-            }
-            return list[0]?.elevenlabs_kb_id ? [list[0].elevenlabs_kb_id] : [];
-          });
         })
-        .catch(() => {
-          if (!mounted) return;
-          setKnowledgeBases([]);
-        })
-        .finally(() => {
-          if (!mounted) return;
-          setIsKnowledgeBasesLoading(false);
-        });
+        .catch(() => setKnowledgeBases([]))
+        .finally(() => setIsKnowledgeBasesLoading(false));
 
-      return () => {
-        mounted = false;
-      };
-    }, [BACKEND_URL, userId]);
+      // Agents
+      setIsDbAgentsLoading(true);
+      fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+        headers: createUserHeader(userId),
+      })
+        .then(res => res.json())
+        .then(data => setDbAgents(Array.isArray(data) ? data : []))
+        .catch(() => setDbAgents([]))
+        .finally(() => setIsDbAgentsLoading(false));
+    }
+  }, [BACKEND_URL, userId]);
 
-    const modelGroups = [
-      { group: 'Anthropic', models: [{ id: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6', desc: 'High-quality assistant', latency: '~74 ~997ms', price: '$0.0225/min' }, { id:'claude-4.5', name:'Claude Sonnet 4.5', desc:'General purpose', latency:'~73 ~1.46s', price:'$0.0225/min' }] },
-      { group: 'Google', models: [{ id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', desc: 'Low-latency', latency: '~72 ~999ms', price: '$0.0011/min' }, { id:'gemini-3-pro', name:'Gemini 3 Pro', desc:'Preview', latency:'~69 ~3.4s', price:'$0.0156/min' }] },
-      { group: 'OpenAI', models: [{ id: 'gpt-4o-mini', name: 'GPT-4o-mini', desc: 'Compact OpenAI model', latency:'~58 ~789ms', price:'$0.0011/min' }, { id:'gpt-3-5', name:'GPT-3.5 Turbo', desc:'Balanced', latency:'~52 ~3ms', price:'$0.0034/min' }] },
-    ];
 
-    const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
-    const canCreateAgent = getMissingRequiredFields().length === 0;
+  const getMissingRequiredFields = () => {
+    const missing: string[] = [];
+    const parsedDataFields = parseDataCollectionFields();
 
-    const [view, setView] = useState<'dashboard'|'config'|'knowledge'|'history'>('dashboard');
-    const [showLogin, setShowLogin] = useState(true);
+    if (!userId) missing.push("user_id");
+    if (!agentName.trim()) missing.push("name");
+    if (!rulesAndTone.trim()) missing.push("system_prompt");
+    if (!selectedVoiceId) missing.push("voice_id");
+    if (parsedDataFields.length === 0) missing.push("data_fields");
 
-    useEffect(() => {
-      if (typeof window === 'undefined') return;
-      const urlUserHeader = getUserIdFromUrl(new URL(window.location.href)) || null;
-      const urlUserId = urlUserHeader?.["user-id"] || searchParams.get("user_id") || "";
-      const storedUserId = sessionStorage.getItem("nanosoft_user_id") || localStorage.getItem("ns_user_id") || "";
-      const effectiveUserId = urlUserId || storedUserId || "";
-      setShowLogin(!effectiveUserId);
-    }, [searchParams]);
+    return missing;
+  };
 
-    const handleLogin = (userData: { userName: string; userId: string }) => {
-      const u = (userData.userId || "").trim() || "21bf348a-c519-4093-b699-ea6014ce48e3";
-      try {
-        localStorage.setItem("ns_user_name", userData.userName);
-        localStorage.setItem("ns_user_id", u);
-        sessionStorage.setItem("nanosoft_user_id", u);
-        setShowLogin(false);
+  const showRequiredFieldsWarning = (missing: string[]) => {
+    setMissingFields(missing);
+    setShowValidationGlow(true);
+    setTimeout(() => {
+      setShowValidationGlow(false);
+      setMissingFields([]);
+    }, 1500);
+    setView("config");
+  };
 
-        // Redirect to Dashboard and include user identity so Dashboard can load agents
-        router.replace(`/?user_id=${encodeURIComponent(u)}`);
-      } catch {
-        console.warn("handleLogin failed");
+  const requiredGlowStyle = showValidationGlow
+    ? {
+      border: "1px solid rgba(255, 0, 60, 0.85)",
+      boxShadow: "0 0 0 1px rgba(255,0,60,0.35), 0 0 20px rgba(255,0,60,0.35)",
+      borderRadius: 10,
+    }
+    : undefined;
+
+  const getFieldGlowStyle = (keys: string[]) => {
+    if (!showValidationGlow) return undefined;
+    const isMissing = keys.some((key) => missingFields.includes(key));
+    return isMissing ? requiredGlowStyle : undefined;
+  };
+
+  const handleSaveAgent = async () => {
+    const missing = getMissingRequiredFields();
+
+    if (missing.length > 0) {
+      showRequiredFieldsWarning(missing);
+      return;
+    }
+
+    setMissingFields([]);
+
+    const selectedKbIds = Array.from(
+      new Set(
+        knowledgeBases
+          .filter((kb) => selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id))
+          .map((kb) => kb.elevenlabs_kb_id)
+      )
+    );
+
+    const payload = {
+      user_id: userId,
+      name: agentName.trim(),
+      admin_custom_prompt: rulesAndTone.trim(),
+      voice_id: selectedVoiceId,
+      language,
+      selected_llm: selectedLLMId,
+      data_collection_fields: parseDataCollectionFields(),
+      knowledge_base_ids: selectedKbIds,
+      knowledge_base_id: selectedKbIds[0] || ""
+    };
+
+    setIsCallingAgent(true);
+    try {
+      const response = await fetch(`${BACKEND_URL}/agents`, {
+        method: "POST",
+        headers: {
+          ...createUserHeader(userId),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || "Failed to save agent");
+      }
+
+      const data = await response.json();
+      const createdAgentId = data?.elevenlabs_agent_id || "";
+      if (createdAgentId) {
+        localStorage.setItem("ns_last_agent_id", createdAgentId);
+      }
+      setDbAgents((prev) => {
+        const next = [data as DbAgent, ...prev.filter((a) => a.id !== data.id)];
+        return next;
+      });
+      console.log("Agent saved successfully:", data);
+      showPopupMessage("Agent saved successfully.");
+    } catch (error) {
+      console.error("Save failed:", error);
+      showPopupMessage("Failed to save agent. Check required fields and backend logs.");
+    } finally {
+      setIsCallingAgent(false);
+    }
+  };
+
+  const handleCallAgent = () => {
+    setIsCallDropdownOpen((prev) => !prev);
+  };
+
+  const handleSelectAgentFromDropdown = (agent: DbAgent) => {
+    const selectedAgentId = agent.elevenlabs_agent_id || "";
+    if (!selectedAgentId) {
+      showPopupMessage("Selected agent id is missing.");
+      return;
+    }
+    localStorage.setItem("ns_last_agent_id", selectedAgentId);
+    localStorage.setItem("ns_last_agent_name", agent.name || "");
+    if (userId) {
+      sessionStorage.setItem("nanosoft_user_id", userId);
+    }
+    setIsCallDropdownOpen(false);
+
+    router.push(
+      `/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`
+    );
+  };
+
+
+
+  // Central theme applier: updates localStorage, DOM classes and state immediately
+  const applyTheme = (t: 'light' | 'dark') => {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem('ns_theme', t);
+      // add class on html and body for broad selector coverage
+      document.documentElement.classList.remove('theme-light', 'theme-dark');
+      document.documentElement.classList.add(t === 'dark' ? 'theme-dark' : 'theme-light');
+      document.body.classList.remove('theme-light', 'theme-dark');
+      document.body.classList.add(t === 'dark' ? 'theme-dark' : 'theme-light');
+      setTheme(t);
+      console.log('applyTheme -> applied', t);
+    } catch {
+      console.warn("applyTheme failed");
+    }
+  };
+
+  const showPopupMessage = (message: string) => {
+    setPopupMessage(message);
+    setIsPopupOpen(true);
+  };
+
+  // Initialize theme on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const t = localStorage.getItem('ns_theme');
+    if (t === 'dark' || t === 'light') applyTheme(t as 'light' | 'dark');
+    else applyTheme('dark');
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+
+    let mounted = true;
+
+    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+      headers: createUserHeader(userId),
+    })
+      .then((response) => {
+        if (!mounted) return;
+        if (response.ok) {
+          console.log(`Backend connected: ${BACKEND_URL}`);
+        } else {
+          console.warn(`Backend returned an error: ${BACKEND_URL}`);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          console.warn(`Backend connection failed: ${BACKEND_URL}`);
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL, userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      console.warn('user_id is missing from the URL');
+      return;
+    }
+
+    let mounted = true;
+
+    fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: createUserHeader(userId),
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error('Failed to load user');
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        console.log(`User connected from backend: ${data.name || 'Unknown'} (${userId})`);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        console.warn(`User not found in backend for user_id: ${userId}`);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL, userId]);
+
+  useEffect(() => {
+    if (isLLMModalOpen && showModelList && searchRef.current) {
+      searchRef.current.focus();
+    }
+  }, [isLLMModalOpen, showModelList]);
+
+  useEffect(() => {
+    const onMouseDown = (event: MouseEvent) => {
+      if (!callDropdownRef.current) return;
+      const target = event.target as Node;
+      if (!callDropdownRef.current.contains(target)) {
+        setIsCallDropdownOpen(false);
       }
     };
 
-    useEffect(() => {
-      if (showLogin) return;
-      if (!BACKEND_URL) return;
-      let mounted = true;
+    document.addEventListener("mousedown", onMouseDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+    };
+  }, []);
 
-      fetch(`${BACKEND_URL}/voices`, {
-  headers: {
-    "Content-Type": "application/json",
-    "ngrok-skip-browser-warning": "true",
-  },
-})
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error("Failed to load voices");
+  useEffect(() => {
+    if (!userId) {
+      setDbAgents([]);
+      return;
+    }
+
+    let mounted = true;
+    setIsDbAgentsLoading(true);
+
+    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
+      headers: createUserHeader(userId),
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Failed to load agents");
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        const list = Array.isArray(data) ? (data as DbAgent[]) : [];
+        setDbAgents(list);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setDbAgents([]);
+        console.warn("Failed to fetch created agents from backend");
+      })
+      .finally(() => {
+        if (!mounted) return;
+        setIsDbAgentsLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL, userId]);
+
+  const handleDeleteAgent = (agentId: string) => {
+    setConfirmDeleteId(agentId);
+  };
+
+  const executeDeleteAgent = async (agentId: string) => {
+    if (!userId || !BACKEND_URL) return;
+
+    try {
+      const response = await fetch(`${BACKEND_URL}/agents/${agentId}?user_id=${userId}`, {
+        method: "DELETE",
+        headers: createUserHeader(userId),
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to delete agent");
+      }
+
+      setDbAgents((prev) => prev.filter((a) => a.id !== agentId));
+      showPopupMessage("Agent deleted successfully.");
+    } catch (error) {
+      console.error("Delete failed:", error);
+      showPopupMessage("Failed to delete agent.");
+    } finally {
+      setConfirmDeleteId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!BACKEND_URL || !userId) {
+      setKnowledgeBases([]);
+      return;
+    }
+
+    let mounted = true;
+    setIsKnowledgeBasesLoading(true);
+
+    fetch(`${BACKEND_URL}/knowledge-bases?user_id=${encodeURIComponent(userId)}`, {
+      headers: createUserHeader(userId),
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Failed to load knowledge bases");
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        const list = Array.isArray(data) ? (data as KnowledgeBaseOption[]) : [];
+        setKnowledgeBases(list);
+        setSelectedKnowledgeBaseIds((prev) => {
+          const validSelected = prev.filter((kbId) => list.some((kb) => kb.elevenlabs_kb_id === kbId));
+          if (validSelected.length > 0) {
+            return validSelected;
           }
-          return response.json();
-        })
-        .then((data) => {
-          if (!mounted) return;
-          const list = Array.isArray(data?.voices) ? data.voices : [];
-          setVoices(list);
-          if (list.length > 0) {
-            setSelectedVoiceId((prev) => prev || list[0].voice_id);
-          }
-          console.log(`Voices loaded: ${list.length}`);
-        })
-        .catch(() => {
-          if (!mounted) return;
-          setVoices([]);
-          console.warn("Failed to fetch voices from backend");
-        })
-        .finally(() => {
-          if (!mounted) return;
-          setIsVoicesLoading(false);
+          return list[0]?.elevenlabs_kb_id ? [list[0].elevenlabs_kb_id] : [];
         });
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setKnowledgeBases([]);
+      })
+      .finally(() => {
+        if (!mounted) return;
+        setIsKnowledgeBasesLoading(false);
+      });
 
-      return () => {
-        mounted = false;
-      };
-    }, [BACKEND_URL, showLogin]);
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL, userId]);
+
+  useEffect(() => {
+    if (!BACKEND_URL) return;
+    let mounted = true;
+    setIsModelsLoading(true);
+    fetch(`${BACKEND_URL}/voices/models`, {
+      headers: { "ngrok-skip-browser-warning": "true" }
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Failed to load models");
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        const list = Array.isArray(data?.models) ? data.models : [];
+        setModels(list);
+        if (list.length > 0 && !selectedLLM) {
+          setSelectedLLM(list[0].name);
+          setSelectedLLMId(list[0].id);
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setModels([]);
+      })
+      .finally(() => {
+        if (!mounted) return;
+        setIsModelsLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL]);
+
+  useEffect(() => {
+    if (!BACKEND_URL) return;
+    let mounted = true;
+    setIsLanguagesLoading(true);
+    fetch(`${BACKEND_URL}/voices/languages`, {
+      headers: { "ngrok-skip-browser-warning": "true" }
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Failed to load languages");
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        const list = Array.isArray(data?.languages) ? data.languages : [];
+        setLanguages(list);
+        if (list.length > 0) {
+          const hasEnglish = list.find((l: LanguageOption) => l.language === "en");
+          if (hasEnglish) {
+            setLanguage("en");
+          } else if (!language) {
+            setLanguage(list[0].language);
+          }
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setLanguages([]);
+      })
+      .finally(() => {
+        if (!mounted) return;
+        setIsLanguagesLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL]);
+
+  const modelGroups = models.length > 0
+    ? Object.entries(models.reduce<Record<string, ModelOption[]>>((acc, model) => {
+      const group = model.type || "LLMs";
+      if (!acc[group]) acc[group] = [];
+      acc[group].push(model);
+      return acc;
+    }, {})).map(([group, models]) => ({ group, models }))
+    : [];
+  const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
+  const canCreateAgent = getMissingRequiredFields().length === 0;
+
+  const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history'>('dashboard');
+  const [showLogin, setShowLogin] = useState(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urlUserHeader = getUserIdFromUrl(new URL(window.location.href)) || null;
+    const urlUserId = urlUserHeader?.["user-id"] || searchParams.get("user_id") || "";
+    const storedUserId = sessionStorage.getItem("nanosoft_user_id") || localStorage.getItem("ns_user_id") || "";
+    const effectiveUserId = urlUserId || storedUserId || "";
+    setShowLogin(!effectiveUserId);
+  }, [searchParams]);
+
+  const handleLogin = (userData: { userName: string; userId: string }) => {
+    const u = (userData.userId || "").trim() || "21bf348a-c519-4093-b699-ea6014ce48e3";
+    try {
+      localStorage.setItem("ns_user_name", userData.userName);
+      localStorage.setItem("ns_user_id", u);
+      sessionStorage.setItem("nanosoft_user_id", u);
+      setShowLogin(false);
+
+      // Redirect to Dashboard and include user identity so Dashboard can load agents
+      router.replace(`/?user_id=${encodeURIComponent(u)}`);
+    } catch {
+      console.warn("handleLogin failed");
+    }
+  };
+
+  useEffect(() => {
+    if (showLogin) return;
+    if (!BACKEND_URL) return;
+    let mounted = true;
+
+    fetch(`${BACKEND_URL}/voices`, {
+      headers: {
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "true",
+      },
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Failed to load voices");
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (!mounted) return;
+        const list = Array.isArray(data?.voices) ? data.voices : [];
+        setVoices(list);
+        if (list.length > 0) {
+          setSelectedVoiceId((prev) => prev || list[0].voice_id);
+        }
+        console.log(`Voices loaded: ${list.length}`);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setVoices([]);
+        console.warn("Failed to fetch voices from backend");
+      })
+      .finally(() => {
+        if (!mounted) return;
+        setIsVoicesLoading(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [BACKEND_URL]);
 
   return (
     <>
       {showLogin && <Login onLogin={handleLogin} />}
-    <main className={`NanoSoft-root ${isLLMModalOpen ? 'modal-open' : ''} ${theme==='dark'?'theme-dark':'theme-light'}`}>
-      <aside className="NanoSoft-sidebar" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-        <div className="sidebar-top" style={{position:'relative'}}>
-            <div style={{position:'absolute',top:8,right:8}}>
-            <button
-              onClick={() => { console.log('theme toggle clicked - current:', theme); applyTheme(theme === 'dark' ? 'light' : 'dark'); }}
-              aria-label="Toggle theme"
-              title="Toggle theme"
-              className="theme-toggle"
-            >
-              {theme === 'dark' ? (
-                // Moon icon
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{color: 'currentColor'}}>
-                  <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" fill="currentColor" />
-                </svg>
-              ) : (
-                // Sun icon
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{color:'currentColor'}}>
-                  <path d="M12 4v2M12 18v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41M12 8a4 4 0 100 8 4 4 0 000-8z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </button>
+      {confirmDeleteId && (
+        <ConfirmationModal
+          title="Delete Agent"
+          message="Are you sure you want to delete this agent and all its history? This action cannot be undone."
+          onConfirm={() => executeDeleteAgent(confirmDeleteId)}
+          onCancel={() => setConfirmDeleteId(null)}
+        />
+      )}
+      <main className={`NanoSoft-root ${isLLMModalOpen ? 'modal-open' : ''} ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
+        <aside className="NanoSoft-sidebar" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+          <div className="sidebar-top" style={{ position: 'relative' }}>
+            <div style={{ position: 'absolute', top: 8, right: 8 }}>
+              <button
+                onClick={() => { console.log('theme toggle clicked - current:', theme); applyTheme(theme === 'dark' ? 'light' : 'dark'); }}
+                aria-label="Toggle theme"
+                title="Toggle theme"
+                className="theme-toggle"
+              >
+                {theme === 'dark' ? (
+                  // Moon icon
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ color: 'currentColor' }}>
+                    <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" fill="currentColor" />
+                  </svg>
+                ) : (
+                  // Sun icon
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ color: 'currentColor' }}>
+                    <path d="M12 4v2M12 18v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41M12 8a4 4 0 100 8 4 4 0 000-8z" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            <div className="logo">◈</div>
+            <div className="brand">NanoSoft VoiceAgent</div>
+            <div className="subtitle">Automate customer conversations with AI</div>
           </div>
-          <div className="logo">◈</div>
-          <div className="brand">NanoSoft VoiceAgent</div>
-          <div className="subtitle">Automate customer conversations with AI</div>
-        </div>
 
-        <nav className="sidebar-nav">
-          <button className={`nav-item ${view==='dashboard'?'active':''}`} onClick={() => setView('dashboard')}>Dashboard</button>
-          <button className={`nav-item ${view==='config'?'active':''}`} onClick={() => setView('config')}>Agent</button>
-          <button className={`nav-item ${view==='knowledge'?'active':''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
-          <button className={`nav-item ${view==='history'?'active':''}`} onClick={() => setView('history')}>History</button>
-        
-        </nav>
-
-        {/* Profile container placed at the bottom of the sidebar (labels removed) */}
-        <div style={{ marginTop: 'auto', position: 'relative' }}>
-          <div
-            className="sidebar-profile"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              padding: '12px 14px',
-              borderTop: '1px solid var(--border)',
-              position: 'sticky',
-              bottom: 12,
-              background: 'transparent',
-            }}
-          >
-            <div
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: '50%',
-                background: 'var(--surface-2)',
-                color: 'var(--fg)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                flexShrink: 0,
+          <nav className="sidebar-nav">
+            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>Dashboard</button>
+            <button
+              className={`nav-item ${view === 'config' ? 'active' : ''}`}
+              onClick={() => {
+                setView('config');
+                refreshAgentData();
               }}
             >
-              N
+              Agent
+            </button>
+            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
+            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>History</button>
+
+          </nav>
+
+          {/* Profile container placed at the bottom of the sidebar (labels removed) */}
+          <div style={{ marginTop: 'auto', position: 'relative' }}>
+            <div
+              className="sidebar-profile"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '12px 14px',
+                borderTop: '1px solid var(--border)',
+                position: 'sticky',
+                bottom: 12,
+                background: 'transparent',
+              }}
+            >
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '50%',
+                  background: 'var(--surface-2)',
+                  color: 'var(--fg)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+              >
+                N
+              </div>
+
+              <button
+                aria-label="Open profile"
+                title="Open profile"
+                className="settings"
+                onClick={() => setProfileMenuOpen((s) => !s)}
+                style={{
+                  marginLeft: 'auto',
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: 'var(--muted-2)',
+                  padding: 6,
+                  flexShrink: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <svg width="18" height="14" viewBox="0 0 18 14" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ color: 'currentColor' }}>
+                  <rect x="0" y="1" width="18" height="2" rx="1" fill="currentColor" />
+                  <rect x="0" y="6" width="18" height="2" rx="1" fill="currentColor" />
+                  <rect x="0" y="11" width="18" height="2" rx="1" fill="currentColor" />
+                </svg>
+              </button>
             </div>
 
-            <button
-              aria-label="Open profile"
-              title="Open profile"
-              className="settings"
-              onClick={() => setProfileMenuOpen((s) => !s)}
-              style={{
-                marginLeft: 'auto',
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
-                color: 'var(--muted-2)',
-                padding: 6,
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <svg width="18" height="14" viewBox="0 0 18 14" fill="none" xmlns="http://www.w3.org/2000/svg" style={{color: 'currentColor'}}>
-                <rect x="0" y="1" width="18" height="2" rx="1" fill="currentColor" />
-                <rect x="0" y="6" width="18" height="2" rx="1" fill="currentColor" />
-                <rect x="0" y="11" width="18" height="2" rx="1" fill="currentColor" />
-              </svg>
-            </button>
-          </div>
-
-          {profileMenuOpen && (
-            <>
-              <div onClick={() => setProfileMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
-              <div style={{ position: 'absolute', right: 12, bottom: 62, zIndex: 100 }}>
-                <div
-                  className="panel"
-                  style={{
-                    minWidth: 200,
-                    padding: 8,
-                    borderRadius: 14,
-                    boxShadow: 'var(--shadow)',
-                    overflow: 'hidden',
-                    fontFamily: 'system-ui, -apple-system, sans-serif',
-                  }}
-                >
-                  <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>profile</button>
-                  <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>settings</button>
-                  <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>Manage Account</button>
-                  <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>Upgrade Plan</button>
-                  <button onClick={() => {
+            {profileMenuOpen && (
+              <>
+                <div onClick={() => setProfileMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
+                <div style={{ position: 'absolute', right: 12, bottom: 62, zIndex: 100 }}>
+                  <div
+                    className="panel hide-scrollbar"
+                    style={{
+                      minWidth: 200,
+                      padding: 8,
+                      borderRadius: 14,
+                      boxShadow: 'var(--shadow)',
+                      overflow: 'hidden',
+                      fontFamily: 'system-ui, -apple-system, sans-serif',
+                    }}
+                  >
+                    <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>profile</button>
+                    <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>settings</button>
+                    <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>Manage Account</button>
+                    <button onClick={() => { setProfileMenuOpen(false); }} style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}>Upgrade Plan</button>
+                    <button onClick={() => {
                       try {
                         sessionStorage.removeItem('nanosoft_user_id');
                         localStorage.removeItem('ns_user_id');
@@ -618,357 +958,363 @@ function DashboardContent() {
                       setProfileMenuOpen(false);
                       router.push('/login');
                     }}
-                    style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}
-                  >Logout</button>
+                      style={{ display: 'block', width: '100%', padding: '10px 12px', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    >Logout</button>
+                  </div>
                 </div>
-              </div>
-            </>
-          )}
-        </div>
-      </aside>
+              </>
+            )}
+          </div>
+        </aside>
 
-      <section className="NanoSoft-main">
-        <header className="main-header">
-          <div className="agent-name">Agent</div>
-          <div className="header-right" ref={callDropdownRef} style={{ position: 'relative' }}>
-           {view === 'config' && (
-             <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
-              Call Agent
-             </button>
-           )}
+        <section className="NanoSoft-main">
+          <header className="main-header">
+            <div className="agent-name">Agent</div>
+            <div className="header-right" ref={callDropdownRef} style={{ position: 'relative' }}>
+              {view === 'config' && (
+                <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
+                  Call Agent
+                </button>
+              )}
 
-           {isCallDropdownOpen && (
-            <div
-              style={{
-                position: 'absolute',
-                top: 'calc(100% + 8px)',
-                right: 0,
-                minWidth: 260,
-                maxHeight: 300,
-                overflowY: 'auto',
-                background: 'var(--bg)',
-                border: '1px solid var(--border)',
-                borderRadius: 14,
-                boxShadow: 'var(--shadow)',
-                zIndex: 130,
-                padding: 8,
-              }}
-            >
-              {isDbAgentsLoading ? (
-                <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>Loading agents...</div>
-              ) : dbAgents.length === 0 ? (
-                <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>No agents found for this user.</div>
-              ) : (
-                dbAgents.map((agent) => (
-                  <button
-                    key={agent.id}
-                    onClick={() => handleSelectAgentFromDropdown(agent)}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '10px 12px',
-                      border: 'none',
-                      borderRadius: 12,
-                      background: 'transparent',
-                      cursor: 'pointer',
-                      fontSize: 13,
-                      marginBottom: 4,
-                    }}
-                  >
-                    {agent.name}
-                  </button>
-                ))
+              {isCallDropdownOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 8px)',
+                    right: 0,
+                    minWidth: 260,
+                    maxHeight: 300,
+                    overflowY: 'auto',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 14,
+                    boxShadow: 'var(--shadow)',
+                    zIndex: 130,
+                    padding: 8,
+                  }}
+                >
+                  {isDbAgentsLoading ? (
+                    <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>Loading agents...</div>
+                  ) : dbAgents.length === 0 ? (
+                    <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>No agents found for this user.</div>
+                  ) : (
+                    dbAgents.map((agent) => (
+                      <button
+                        key={agent.id}
+                        onClick={() => handleSelectAgentFromDropdown(agent)}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          border: 'none',
+                          borderRadius: 12,
+                          background: 'transparent',
+                          cursor: 'pointer',
+                          fontSize: 13,
+                          marginBottom: 4,
+                        }}
+                      >
+                        {agent.name}
+                      </button>
+                    ))
+                  )}
+                </div>
               )}
             </div>
-           )}
-          </div>
-        </header>
+          </header>
 
-        {view === 'config' ? (
-        <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div className="panel">
-            <h3>Model & Behaviour</h3>
-            <div className="form-row" style={getFieldGlowStyle(["name"])}>
-              <label>Agent Name</label>
-              <input
-                type="text"
-                value={agentName}
-                onChange={(e) => setAgentName(e.target.value)}
-                placeholder="Enter agent name"
-              />
-            </div>
-            <div className="form-row">
-                  {/* Custom models group */}
-                  {customModels.length > 0 && (
-                    <div style={{marginBottom:16}}>
-                      <div style={{fontSize:13,fontWeight:700,marginBottom:8,color:'#111827'}}>Custom</div>
-                      <div style={{display:'flex',flexDirection:'column',gap:8}}>
-                        {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
-                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'10px',borderRadius:8,border:'1px solid var(--border)'}}>
-                            <div>
-                              <div style={{fontWeight:600}}>{m.name}</div>
-                              <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc || 'Custom model'}</div>
+          {view === 'config' ? (
+            <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                <div className="panel">
+                  <h3>Model & Behaviour</h3>
+                  <div className="form-row" style={getFieldGlowStyle(["name"])}>
+                    <label>Agent Name</label>
+                    <input
+                      type="text"
+                      value={agentName}
+                      onChange={(e) => setAgentName(e.target.value)}
+                      placeholder="Enter agent name"
+                    />
+                  </div>
+                  <div className="form-row">
+                    {/* Custom models group */}
+                    {customModels.length > 0 && (
+                      <div style={{ marginBottom: 16 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Custom</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
+                            <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                              <div>
+                                <div style={{ fontWeight: 600 }}>{m.name}</div>
+                                <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.desc || 'Custom model'}</div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <button onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
+                              </div>
                             </div>
-                            <div style={{display:'flex',alignItems:'center',gap:12}}>
-                              <button onClick={() => { setSelectedLLM(m.name); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
-                            </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <label>Language</label>
+                    <select
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                    >
+                      {isLanguagesLoading ? (
+                        <option>Loading...</option>
+                      ) : languages.length > 0 ? (
+                        languages.map((lang) => (
+                          <option key={lang.language} value={lang.language}>{lang.name}</option>
+                        ))
+                      ) : (
+                        <option disabled value="">No languages available</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="form-row">
+                    <label>Greeting Mode</label>
+                    <select
+                      value={greetingMode}
+                      onChange={(e) => setGreetingMode(e.target.value)}
+                    >
+                      <option>Standard Greeting Message</option>
+                      <option>Custom Message</option>
+                      <option>Contextual Greeting</option>
+                    </select>
+                  </div>
+
+                  <div className="form-row">
+                    <label>Greeting Message</label>
+                    <textarea
+                      value={greetingMessage}
+                      onChange={(e) => setGreetingMessage(e.target.value)}
+                    />
+                    <div className="char-count">{greetingMessage.length}/255 characters</div>
+                  </div>
+                </div>
+
+                {/* LLM Selection Panel */}
+                <div className="panel">
+                  <h3>LLM</h3>
+                  <div className="form-row">
+                    <label>Model</label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <div style={{ fontWeight: 600 }}>{selectedLLM}</div>
+                        <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Primary</div>
+                      </div>
+                      <div>
+                        <button className="contact-sales" onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>Change</button>
                       </div>
                     </div>
-                  )}
-              <label>Language</label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-              >
-                <option>English</option>
-                <option>Spanish</option>
-                <option>French</option>
-                <option>German</option>
-                <option>Hindi</option>
-                <option>Tamil</option>
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label>Greeting Mode</label>
-              <select
-                value={greetingMode}
-                onChange={(e) => setGreetingMode(e.target.value)}
-              >
-                <option>Standard Greeting Message</option>
-                <option>Custom Message</option>
-                <option>Contextual Greeting</option>
-              </select>
-            </div>
-
-            <div className="form-row">
-              <label>Greeting Message</label>
-              <textarea
-                value={greetingMessage}
-                onChange={(e) => setGreetingMessage(e.target.value)}
-              />
-              <div className="char-count">{greetingMessage.length}/255 characters</div>
-            </div>
-          </div>
-
-          {/* LLM Selection Panel */}
-          <div className="panel">
-            <h3>LLM</h3>
-            <div className="form-row">
-              <label>Model</label>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <div style={{ fontWeight: 600 }}>{selectedLLM}</div>
-                  <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Primary</div>
-                </div>
-                <div>
-                  <button className="contact-sales" onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>Change</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Voices / Expressive Mode Panel */}
-          <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
-            <h3>Voices</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>
-                    {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
-                    {selectedVoice?.category || "Primary"}
                   </div>
                 </div>
-                <div>
-                  <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(true); }}>Select</button>
-                </div>
-              </div>
 
-              <div className="panel" style={{ border: "1px solid #eef2f5", padding: 12, borderRadius: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ fontWeight: 600 }}>Expressive Mode <span style={{ fontSize: 12, marginLeft: 8 }}>New</span></div>
-                </div>
-                <p style={{ marginTop: 8 }}>Enhance your agent with emotionally intelligent speech, natural intonation, and expressive audio tags.</p>
-                {/* Enable/Dismiss buttons removed per request */}
-              </div>
-            </div>
-          </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div className="panel large">
-            <h3>System Prompt</h3>
-            <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
-              <p>
-                <strong>Rules and Tone</strong>
-              </p>
-              <textarea
-                className="behaviour-textarea"
-                value={rulesAndTone}
-                onChange={(e) => setRulesAndTone(e.target.value)}
-              />
-              <div className="char-count">{rulesAndTone.length}/2000 characters</div>
-            </div>
-
-            <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
-              <p style={{ marginBottom: 8 }}>
-                <strong>Data Fields</strong>
-              </p>
-              <textarea
-                className="behaviour-textarea"
-                value={dataFieldsInput}
-                onChange={(e) => setDataFieldsInput(e.target.value)}
-                placeholder={"Enter the Fields"}
-              />
-              <div className="char-count">Enter one field per line</div>
-            </div>
-
-            <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}) }}>
-              <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {isKnowledgeBasesLoading ? (
-                  <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading knowledge bases...</div>
-                ) : knowledgeBases.length === 0 ? (
-                  <div style={{ color: "var(--muted-2)", fontSize: 13 }}>No knowledge bases found for this user.</div>
-                ) : (
-                  <>
-                    {selectedKnowledgeBaseIds.length > 0 ? (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                        {selectedKnowledgeBaseIds.map((selectedId) => {
-                          const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
-                          if (!selectedKb) return null;
-
-                          return (
-                            <div
-                              key={selectedId}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 8,
-                                padding: "6px 10px",
-                                borderRadius: 999,
-                                border: "1px solid var(--border)",
-                                background: "var(--surface-2)",
-                                fontSize: 12,
-                              }}
-                            >
-                              <span>{selectedKb.name}</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedKnowledgeBaseIds((prev) => prev.filter((kbId) => kbId !== selectedId));
-                                }}
-                                aria-label={`Remove ${selectedKb.name}`}
-                                style={{
-                                  border: "none",
-                                  background: "transparent",
-                                  color: "var(--muted-2)",
-                                  cursor: "pointer",
-                                  fontSize: 14,
-                                  lineHeight: 1,
-                                  padding: 0,
-                                }}
-                              >
-                                x
-                              </button>
-                            </div>
-                          );
-                        })}
+                {/* Voices / Expressive Mode Panel */}
+                <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
+                  <h3>Voices</h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
+                          {selectedVoice?.category || "Primary"}
+                        </div>
                       </div>
-                    ) : null}
+                      <div>
+                        <button className="contact-sales" onClick={() => {
+                          setIsVoiceModalOpen(true);
+                          setVoiceLanguageFilter(language); // Set default filter to current agent language
+                        }}>Select</button>
+                      </div>
+                    </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto", paddingRight: 4 }}>
-                      {knowledgeBases.map((kb) => {
-                        const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
-                        return (
-                          <button
-                            key={kb.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedKnowledgeBaseIds((prev) =>
-                                prev.includes(kb.elevenlabs_kb_id)
-                                  ? prev
-                                  : [...prev, kb.elevenlabs_kb_id]
+                    <div className="panel" style={{ border: "1px solid #eef2f5", padding: 12, borderRadius: 8 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <div style={{ fontWeight: 600 }}>Expressive Mode <span style={{ fontSize: 12, marginLeft: 8 }}>New</span></div>
+                      </div>
+                      <p style={{ marginTop: 8 }}>Enhance your agent with emotionally intelligent speech, natural intonation, and expressive audio tags.</p>
+                      {/* Enable/Dismiss buttons removed per request */}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                <div className="panel large">
+                  <h3>System Prompt</h3>
+                  <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
+                    <p>
+                      <strong>Rules and Tone</strong>
+                    </p>
+                    <textarea
+                      className="behaviour-textarea"
+                      value={rulesAndTone}
+                      onChange={(e) => setRulesAndTone(e.target.value)}
+                    />
+                    <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+                  </div>
+
+                  <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
+                    <p style={{ marginBottom: 8 }}>
+                      <strong>Data Fields</strong>
+                    </p>
+                    <textarea
+                      className="behaviour-textarea"
+                      value={dataFieldsInput}
+                      onChange={(e) => setDataFieldsInput(e.target.value)}
+                      placeholder={"Enter the Fields"}
+                    />
+                    <div className="char-count">Enter one field per line</div>
+                  </div>
+
+                  <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}) }}>
+                    <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {isKnowledgeBasesLoading ? (
+                        <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading knowledge bases...</div>
+                      ) : knowledgeBases.length === 0 ? (
+                        <div style={{ color: "var(--muted-2)", fontSize: 13 }}>No knowledge bases found for this user.</div>
+                      ) : (
+                        <>
+                          {selectedKnowledgeBaseIds.length > 0 ? (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                              {selectedKnowledgeBaseIds.map((selectedId) => {
+                                const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
+                                if (!selectedKb) return null;
+
+                                return (
+                                  <div
+                                    key={selectedId}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                      padding: "6px 10px",
+                                      borderRadius: 999,
+                                      border: "1px solid var(--border)",
+                                      background: "var(--surface-2)",
+                                      fontSize: 12,
+                                    }}
+                                  >
+                                    <span>{selectedKb.name}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedKnowledgeBaseIds((prev) => prev.filter((kbId) => kbId !== selectedId));
+                                      }}
+                                      aria-label={`Remove ${selectedKb.name}`}
+                                      style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        color: "var(--muted-2)",
+                                        cursor: "pointer",
+                                        fontSize: 14,
+                                        lineHeight: 1,
+                                        padding: 0,
+                                      }}
+                                    >
+                                      x
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : null}
+
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto", paddingRight: 4 }}>
+                            {knowledgeBases.map((kb) => {
+                              const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
+                              return (
+                                <button
+                                  key={kb.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedKnowledgeBaseIds((prev) =>
+                                      prev.includes(kb.elevenlabs_kb_id)
+                                        ? prev
+                                        : [...prev, kb.elevenlabs_kb_id]
+                                    );
+                                  }}
+                                  style={{
+                                    width: "100%",
+                                    textAlign: "left",
+                                    padding: "10px 12px",
+                                    borderRadius: 10,
+                                    border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
+                                    background: isSelected ? "var(--surface-2)" : "var(--surface)",
+                                    fontSize: 14,
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 10,
+                                  }}
+                                >
+                                  <span>{kb.name}</span>
+                                  <span style={{ fontSize: 12, color: isSelected ? "var(--fg)" : "var(--muted-2)" }}>
+                                    {isSelected ? "Selected" : "Select"}
+                                  </span>
+                                </button>
                               );
-                            }}
-                            style={{
-                              width: "100%",
-                              textAlign: "left",
-                              padding: "10px 12px",
-                              borderRadius: 10,
-                              border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
-                              background: isSelected ? "var(--surface-2)" : "var(--surface)",
-                              fontSize: 14,
-                              cursor: "pointer",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 10,
-                            }}
-                          >
-                            <span>{kb.name}</span>
-                            <span style={{ fontSize: 12, color: isSelected ? "var(--fg)" : "var(--muted-2)" }}>
-                              {isSelected ? "Selected" : "Select"}
-                            </span>
-                          </button>
-                        );
-                      })}
+                            })}
+                          </div>
+                        </>
+                      )}
                     </div>
-                  </>
-                )}
-              </div>
-              <div style={{ marginTop: 10, fontSize: 12, color: "var(--muted-2)" }}>
-                Selected knowledge bases: {selectedKnowledgeBaseIds.length}
+                    <div style={{ marginTop: 10, fontSize: 12, color: "var(--muted-2)" }}>
+                      Selected knowledge bases: {selectedKnowledgeBaseIds.length}
+                    </div>
+                  </div>
+                </div>
+                {/* Homepage: LLM inline settings removed (kept in modal only) */}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', width: 'fit-content', marginTop: 4, alignSelf: 'flex-end' }}>
+                  <button
+                    className="call-Agent"
+                    onClick={handleSaveAgent}
+                    disabled={isCallingAgent || !canCreateAgent}
+                    style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle', opacity: isCallingAgent || !canCreateAgent ? 0.5 : 1, cursor: isCallingAgent || !canCreateAgent ? 'not-allowed' : 'pointer' }}
+                  >
+                    {isCallingAgent ? "Creating..." : "Create Agent"}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-          {/* Homepage: LLM inline settings removed (kept in modal only) */}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', width: 'fit-content', marginTop: 4, alignSelf: 'flex-end' }}>
-            <button
-              className="call-Agent"
-              onClick={handleSaveAgent}
-              disabled={isCallingAgent || !canCreateAgent}
-              style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle', opacity: isCallingAgent || !canCreateAgent ? 0.5 : 1, cursor: isCallingAgent || !canCreateAgent ? 'not-allowed' : 'pointer' }}
-            >
-              {isCallingAgent ? "Creating..." : "Create Agent"}
-            </button>
-          </div>
-          </div>
-        </div>
-        ) : view === 'knowledge' ? (
-          <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
-        ) : view === 'history' ? (
-          <div className="w-full">
-            <AgentHistory />
-          </div>
-        ) : (
-          <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} />
-        )}
-      </section>
+          ) : view === 'knowledge' ? (
+            <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
+          ) : view === 'history' ? (
+            <div className="w-full">
+              <AgentHistory />
+            </div>
+          ) : (
+            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} onDeleteAgent={handleDeleteAgent} />
+          )}
+        </section>
       </main>
 
       {/* LLM Configuration Modal (rendered outside of main so blur doesn't affect it) */}
       {isLLMModalOpen && (
-        <div style={{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.4)',zIndex:60}}>
-          <div className="panel" style={{width:720,borderRadius:10,padding:20}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
-              <h3 style={{margin:0}}>LLM</h3>
-              <button onClick={() => setIsLLMModalOpen(false)} style={{border:'none',background:'transparent',fontSize:18}}>✕</button>
+        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)', zIndex: 60 }}>
+          <div className="panel" style={{ width: 720, borderRadius: 10, padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>LLM</h3>
+              <button onClick={() => setIsLLMModalOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18 }}>✕</button>
             </div>
 
             {/* Backup mode tabs (only Default shown) */}
-              <div style={{display:'flex',gap:8,marginBottom:12}}>
-                {(['Models'] as const).map((m) => (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              {(['Models'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => { setBackupMode(m); setShowModelList(false); setModelSearch(''); }}
-                  style={{padding:'8px 12px',borderRadius:8,border: backupMode===m? '1px solid rgba(255,255,255,0.12)':'1px solid rgba(255,255,255,0.06)',background: backupMode===m? 'rgba(255,255,255,0.02)':'transparent'}}
+                  style={{ padding: '8px 12px', borderRadius: 8, border: backupMode === m ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(255,255,255,0.06)', background: backupMode === m ? 'rgba(255,255,255,0.02)' : 'transparent' }}
                 >
                   {m}
                 </button>
@@ -976,28 +1322,28 @@ function DashboardContent() {
             </div>
 
             {showModelList ? (
-              <div style={{display:'flex',flexDirection:'column',gap:12}}>
-                <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search LLM" style={{width:'100%',padding:10,borderRadius:8,border:'1px solid var(--border)'}} />
-                <div style={{overflowY:'auto',maxHeight:340,paddingRight:8}}>
-                  {modelGroups.map(g=>{
-                    const filtered = g.models.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase()) || (m.desc||'').toLowerCase().includes(modelSearch.toLowerCase()));
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e) => setModelSearch(e.target.value)} placeholder="Search LLM" style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }} />
+                <div style={{ overflowY: 'auto', maxHeight: 340, paddingRight: 8 }}>
+                  {modelGroups.map(g => {
+                    const filtered = g.models.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase()) || ((m.description || m.desc) || '').toLowerCase().includes(modelSearch.toLowerCase()));
                     if (!filtered.length) return null;
                     return (
-                      <div key={g.group} style={{marginBottom:12}}>
-                        <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>{g.group}</div>
-                        <div style={{display:'flex',flexDirection:'column',gap:8}}>
-                          {filtered.map(m=> (
-                            <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid var(--border)'}}>
+                      <div key={g.group} style={{ marginBottom: 12 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>{g.group}</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {filtered.map(m => (
+                            <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }}>
                               <div>
-                                <div style={{fontWeight:600}}>{m.name}</div>
-                                <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc}</div>
+                                <div style={{ fontWeight: 600 }}>{m.name}</div>
+                                <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.description || 'No description available'}</div>
                               </div>
-                              <div style={{display:'flex',alignItems:'center',gap:8}}>
-                                <div style={{textAlign:'right',fontSize:12,color:'var(--muted-2)'}}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--muted-2)' }}>
                                   <div>{m.latency}</div>
                                   <div>{m.price}</div>
                                 </div>
-                                <button className="contact-sales" onClick={() => { setSelectedLLM(m.name); handleSelectLLM(m.name); setShowModelList(false); }}>Choose</button>
+                                <button className="contact-sales" onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setShowModelList(false); }}>Choose</button>
                               </div>
                             </div>
                           ))}
@@ -1007,16 +1353,16 @@ function DashboardContent() {
                   })}
 
                   {customModels.length > 0 && (
-                    <div style={{marginTop:8}}>
-                      <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Custom</div>
-                      <div style={{display:'flex',flexDirection:'column',gap:8}}>
-                        {customModels.filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=> (
-                          <div key={m.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:10,borderRadius:8,border:'1px solid var(--border)'}}>
+                    <div style={{ marginTop: 8 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Custom</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
+                          <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }}>
                             <div>
-                              <div style={{fontWeight:600}}>{m.name}</div>
-                              <div style={{fontSize:12,color:'var(--muted-2)'}}>{m.desc || 'Custom model'}</div>
+                              <div style={{ fontWeight: 600 }}>{m.name}</div>
+                              <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.desc || 'Custom model'}</div>
                             </div>
-                            <button className="contact-sales" onClick={() => { setSelectedLLM(m.name); handleSelectLLM(m.name); setShowModelList(false); }}>Choose</button>
+                            <button className="contact-sales" onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setShowModelList(false); }}>Choose</button>
                           </div>
                         ))}
                       </div>
@@ -1024,47 +1370,47 @@ function DashboardContent() {
                   )}
                 </div>
 
-                <div style={{display:'flex',gap:8,alignItems:'center'}}>
-                  <input value={newModelName} onChange={(e)=>setNewModelName(e.target.value)} placeholder="Add custom model name" style={{flex:1,padding:8,borderRadius:8,border:'1px solid var(--border)'}} />
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input value={newModelName} onChange={(e) => setNewModelName(e.target.value)} placeholder="Add custom model name" style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid var(--border)' }} />
                   <button className="contact-sales" onClick={() => {
                     const name = newModelName.trim(); if (!name) return; const id = `custom-${Date.now()}`;
-                    setCustomModels(prev=>[{id,name,desc:'User added',latency:'-',price:'-'},...prev]); setNewModelName('');
+                    setCustomModels(prev => [{ id, name, desc: 'User added', latency: '-', price: '-' }, ...prev]); setNewModelName('');
                   }}>Add</button>
                 </div>
               </div>
             ) : (
-              <div style={{borderTop:'1px solid #eef2f5',paddingTop:12}}>
-                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
+              <div style={{ borderTop: '1px solid #eef2f5', paddingTop: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <div>
-                    <div style={{fontWeight:600}}>{selectedLLM} <span style={{fontSize:12,color:'var(--muted-2)',marginLeft:8}}>Primary</span></div>
-                    <div style={{fontSize:12,color:'var(--muted-2)'}}>Configure how backup LLMs are used when the primary LLM fails.</div>
+                    <div style={{ fontWeight: 600 }}>{selectedLLM} <span style={{ fontSize: 12, color: 'var(--muted-2)', marginLeft: 8 }}>Primary</span></div>
+                    <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Configure how backup LLMs are used when the primary LLM fails.</div>
                   </div>
                   <div>
                     <button className="contact-sales" onClick={() => { setShowModelList(true); setModelSearch(''); }}>Change</button>
                   </div>
                 </div>
 
-                <div style={{marginTop:12}}>
-                  <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Temperature</label>
-                  <input type="range" min={0} max={1} step={0.01} value={temperature} onChange={(e)=>setTemperature(parseFloat(e.target.value))} style={{width:'100%'}} />
-                  <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>More deterministic</span><span>More expressive</span></div>
+                <div style={{ marginTop: 12 }}>
+                  <label style={{ display: 'block', marginBottom: 6, color: 'var(--muted-2)' }}>Temperature</label>
+                  <input type="range" min={0} max={1} step={0.01} value={temperature} onChange={(e) => setTemperature(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--muted-2)' }}><span>More deterministic</span><span>More expressive</span></div>
                 </div>
 
-                <div style={{display:'flex',alignItems:'center',gap:12,marginTop:12}}>
-                  <label style={{fontSize:13}}>Thinking Budget</label>
-                  <input type="checkbox" checked={thinkingBudget} onChange={(e)=>setThinkingBudget(e.target.checked)} />
-                  <div style={{fontSize:12,color:'var(--muted-2)'}}>Control internal reasoning tokens</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
+                  <label style={{ fontSize: 13 }}>Thinking Budget</label>
+                  <input type="checkbox" checked={thinkingBudget} onChange={(e) => setThinkingBudget(e.target.checked)} />
+                  <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Control internal reasoning tokens</div>
                 </div>
 
-                <div style={{marginTop:12}}>
-                  <label style={{display:'block',fontSize:13,color:'var(--muted-2)'}}>Limit token usage</label>
-                  <input type="number" value={tokenLimit} onChange={(e)=>setTokenLimit(Number(e.target.value))} style={{width:120,padding:8,borderRadius:6,border:'1px solid var(--border)'}} />
-                  <div style={{fontSize:12,color:'var(--muted-2)',marginTop:6}}>The maximum number of tokens the LLM can predict. -1 means no limit.</div>
+                <div style={{ marginTop: 12 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--muted-2)' }}>Limit token usage</label>
+                  <input type="number" value={tokenLimit} onChange={(e) => setTokenLimit(Number(e.target.value))} style={{ width: 120, padding: 8, borderRadius: 6, border: '1px solid var(--border)' }} />
+                  <div style={{ fontSize: 12, color: 'var(--muted-2)', marginTop: 6 }}>The maximum number of tokens the LLM can predict. -1 means no limit.</div>
                 </div>
 
-                <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
-                  <button className="settings" onClick={()=>setIsLLMModalOpen(false)}>Cancel</button>
-                  <button className="contact-sales" onClick={()=>{ setIsLLMModalOpen(false); console.log('LLM settings saved'); }}>Save</button>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                  <button className="settings" onClick={() => setIsLLMModalOpen(false)}>Cancel</button>
+                  <button className="contact-sales" onClick={() => { setIsLLMModalOpen(false); console.log('LLM settings saved'); }}>Save</button>
                 </div>
               </div>
             )}
@@ -1073,59 +1419,350 @@ function DashboardContent() {
       )}
       {/* Voice Configuration Modal */}
       {isVoiceModalOpen && (
-        <div style={{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.35)',zIndex:70}}>
-          <div className="panel" style={{width:520,borderRadius:10,padding:18}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
-              <h4 style={{margin:0}}>{selectedVoice?.name || "Voice"}</h4>
-              <button onClick={() => setIsVoiceModalOpen(false)} style={{border:'none',background:'transparent',fontSize:18}}>✕</button>
+        <div
+          onClick={() => setIsVoiceModalOpen(false)}
+          style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 70, backdropFilter: 'blur(4px)' }}
+        >
+          <div className="panel" onClick={(e) => e.stopPropagation()} style={{ width: 540, maxHeight: '88vh', display: 'flex', flexDirection: 'column', borderRadius: 14, padding: 0, overflow: 'hidden' }}>
+
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 16 }}>Select Voice</h4>
+                {playingPreviewId && (() => { const pv = voices.find(v => v.voice_id === playingPreviewId); return pv ? <div style={{ fontSize: 11, color: 'var(--muted-2)', marginTop: 2 }}>▶ Previewing: {pv.name}</div> : null; })()}
+              </div>
+              <button onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }} style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: 'var(--muted-2)', lineHeight: 1 }}>✕</button>
             </div>
 
-            <div style={{marginTop:8}}>
-              <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>Voice</div>
-              <div style={{marginBottom:12}}>
-                <select value={selectedVoiceId} onChange={(e)=>setSelectedVoiceId(e.target.value)} style={{width:'100%',padding:12,borderRadius:8,border:'1px solid var(--border)',background:'rgba(255,255,255,0.05)',color:'var(--fg)',colorScheme:'dark'}}>
-                  {voices.map((v) => (
-                    <option key={v.voice_id} value={v.voice_id}>{v.name}</option>
-                  ))}
-                </select>
+            {/* Search & Filters */}
+            <div style={{ padding: '4px 20px 16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+              <div style={{ position: 'relative', marginBottom: 12 }}>
+                <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted-2)' }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+                </span>
+                <input
+                  type="text"
+                  placeholder="Start typing to search..."
+                  value={voiceSearch}
+                  onChange={(e) => setVoiceSearch(e.target.value)}
+                  style={{ width: '100%', padding: '8px 10px 8px 32px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13 }}
+                />
               </div>
 
-              <label style={{display:'block',fontSize:13,color:'var(--muted-2)',marginBottom:6}}>TTS model family</label>
-              <select value={voiceTTSFamily} onChange={(e)=>setVoiceTTSFamily(e.target.value)} style={{width:'100%',padding:8,borderRadius:8,border:'1px solid var(--border)',background:'rgba(255,255,255,0.05)',color:'var(--fg)',colorScheme:'dark',marginBottom:12}}>
+              <div style={{ display: 'flex', gap: 8, paddingBottom: 4, flexWrap: 'wrap' }} className="hide-scrollbar">
+                {/* Custom Category Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsCategoryDropdownOpen(!isCategoryDropdownOpen);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceCategoryFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceCategoryFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceCategoryFilter === 'All' ? '+ Category' : "Category | " + (['Conversational', 'Narration', 'Characters', 'Social Media', 'Educational', 'Advertisement', 'Entertainment'][['conversational', 'narrative_story', 'characters_animation', 'social_media', 'informative_educational', 'advertisement', 'entertainment_tv'].indexOf(voiceCategoryFilter)] || voiceCategoryFilter)}
+                    <span style={{ fontSize: 8 }}>{isCategoryDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isCategoryDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceCategoryFilter('All'); setIsCategoryDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceCategoryFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Categories</div>
+                      {[
+                        { id: 'conversational', name: 'Conversational' },
+                        { id: 'narrative_story', name: 'Narration' },
+                        { id: 'characters_animation', name: 'Characters' },
+                        { id: 'social_media', name: 'Social Media' },
+                        { id: 'informative_educational', name: 'Educational' },
+                        { id: 'advertisement', name: 'Advertisement' },
+                        { id: 'entertainment_tv', name: 'Entertainment' },
+                      ].map(cat => (
+                        <div key={cat.id} onClick={() => { setVoiceCategoryFilter(cat.id); setIsCategoryDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceCategoryFilter === cat.id ? 'var(--surface-2)' : 'transparent' }}>{cat.name}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Language Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsLanguageDropdownOpen(!isLanguageDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceLanguageFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceLanguageFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceLanguageFilter === 'All' ? '+ Language' : "Language | " + (languages.find(l => l.language === voiceLanguageFilter)?.name || voiceLanguageFilter)}
+                    <span style={{ fontSize: 8 }}>{isLanguageDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isLanguageDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 180, maxHeight: 300, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceLanguageFilter('All'); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Languages</div>
+                      {languages.map(lang => (
+                        <div key={lang.language} onClick={() => { setVoiceLanguageFilter(lang.language); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === lang.language ? 'var(--surface-2)' : 'transparent' }}>{lang.name}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Accent Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsAccentDropdownOpen(!isAccentDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceAccentFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceAccentFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceAccentFilter === 'All' ? '+ Accent' : "Accent | " + voiceAccentFilter}
+                    <span style={{ fontSize: 8 }}>{isAccentDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isAccentDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, maxHeight: 250, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceAccentFilter('All'); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Accents</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.accent).filter((a): a is string => !!a))).map(accent => (
+                        <div key={accent} onClick={() => { setVoiceAccentFilter(accent); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === accent ? 'var(--surface-2)' : 'transparent' }}>{accent}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Gender Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsGenderDropdownOpen(!isGenderDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsAgeDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceGenderFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceGenderFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceGenderFilter === 'All' ? '+ Gender' : "Gender | " + voiceGenderFilter}
+                    <span style={{ fontSize: 8 }}>{isGenderDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isGenderDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceGenderFilter('All'); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Genders</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.gender || v.labels?.Gender).filter((g): g is string => !!g))).map(gender => (
+                        <div key={gender} onClick={() => { setVoiceGenderFilter(gender); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === gender ? 'var(--surface-2)' : 'transparent' }}>{gender}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Custom Age Filter */}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    onClick={() => {
+                      setIsAgeDropdownOpen(!isAgeDropdownOpen);
+                      setIsCategoryDropdownOpen(false);
+                      setIsLanguageDropdownOpen(false);
+                      setIsAccentDropdownOpen(false);
+                      setIsGenderDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 999,
+                      border: voiceAgeFilter !== 'All' ? '1.5px solid var(--fg)' : '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--fg)',
+                      fontSize: 11,
+                      cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      whiteSpace: 'nowrap',
+                      fontWeight: voiceAgeFilter !== 'All' ? 700 : 400
+                    }}
+                  >
+                    {voiceAgeFilter === 'All' ? '+ Age' : "Age | " + voiceAgeFilter}
+                    <span style={{ fontSize: 8 }}>{isAgeDropdownOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {isAgeDropdownOpen && (
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                      <div onClick={() => { setVoiceAgeFilter('All'); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Ages</div>
+                      {Array.from(new Set(voices.map(v => v.labels?.age || v.labels?.Age).filter((a): a is string => !!a))).map(age => (
+                        <div key={age} onClick={() => { setVoiceAgeFilter(age); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === age ? 'var(--surface-2)' : 'transparent' }}>{age}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+
+            </div>
+
+            {/* Voice list */}
+            <div className="hide-scrollbar" style={{ overflowY: 'auto', flex: 1, padding: '10px 12px', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+              {(() => {
+                const filtered = voices.filter(v => {
+                  const matchesSearch = !voiceSearch || v.name.toLowerCase().includes(voiceSearch.toLowerCase());
+                  const matchesCategory = voiceCategoryFilter === 'All' || v.labels?.use_case === voiceCategoryFilter || v.category === voiceCategoryFilter;
+                  const matchesLanguage = voiceLanguageFilter === 'All' || v.language === voiceLanguageFilter || v.labels?.language === voiceLanguageFilter;
+                  const matchesAccent = voiceAccentFilter === 'All' || v.labels?.accent === voiceAccentFilter;
+                  const matchesGender = voiceGenderFilter === 'All' || (v.labels?.gender || v.labels?.Gender) === voiceGenderFilter;
+                  const matchesAge = voiceAgeFilter === 'All' || (v.labels?.age || v.labels?.Age) === voiceAgeFilter;
+                  return matchesSearch && matchesCategory && matchesLanguage && matchesAccent && matchesGender && matchesAge;
+                });
+
+                if (isVoicesLoading) return <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted-2)', fontSize: 13 }}>Loading voices...</div>;
+                if (filtered.length === 0) return <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted-2)', fontSize: 13 }}>No voices match your filters</div>;
+
+                return filtered.map((v) => {
+                  const isSelected = v.voice_id === selectedVoiceId;
+                  const isPlaying = v.voice_id === playingPreviewId;
+                  const hasPreview = !!v.preview_url;
+                  return (
+                    <div
+                      key={v.voice_id}
+                      onClick={() => setSelectedVoiceId(v.voice_id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        padding: '10px 12px', borderRadius: 10, marginBottom: 4, cursor: 'pointer',
+                        border: isSelected ? '1px solid var(--fg)' : '1px solid transparent',
+                        background: isSelected ? 'var(--surface-2)' : 'transparent',
+                        transition: 'background 0.15s, border-color 0.15s',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        {/* Selection indicator */}
+                        <div style={{
+                          width: 16, height: 16, borderRadius: '50%', flexShrink: 0,
+                          border: `2px solid ${isSelected ? 'var(--fg)' : 'var(--border)'}`,
+                          background: isSelected ? 'var(--fg)' : 'transparent',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        }}>
+                          {isSelected && <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--bg)' }} />}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.name}</div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                            {v.category && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '1px 6px', borderRadius: 4, textTransform: 'capitalize' }}>{v.category}</span>}
+                            {v.labels?.accent && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '1px 6px', borderRadius: 4, textTransform: 'capitalize' }}>{v.labels.accent}</span>}
+                            {v.labels?.language && <span style={{ fontSize: 10, color: 'var(--muted-2)', background: 'var(--surface)', padding: '2px 6px', borderRadius: 4, textTransform: 'uppercase', fontWeight: 700 }}>{v.labels.language}</span>}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Preview play button */}
+                      <button
+                        onClick={(e) => { e.stopPropagation(); playPreview(v); }}
+                        disabled={!hasPreview}
+                        title={hasPreview ? (isPlaying ? 'Stop preview' : 'Play preview') : 'No preview available'}
+                        style={{
+                          flexShrink: 0, width: 30, height: 30, borderRadius: '50%',
+                          border: isPlaying ? 'none' : '1px solid var(--border)',
+                          background: isPlaying ? 'var(--fg)' : 'var(--surface)',
+                          color: isPlaying ? 'var(--bg)' : 'var(--muted-2)',
+                          cursor: hasPreview ? 'pointer' : 'not-allowed',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: 10, opacity: hasPreview ? 1 : 0.3,
+                          transition: 'background 0.15s, color 0.15s',
+                        }}
+                      >
+                        {isPlaying ? (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><rect width="10" height="10" rx="1" /></svg>
+                        ) : (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><polygon points="2,1 9,5 2,9" /></svg>
+                        )}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            {/* Settings + actions */}
+            <div style={{ borderTop: '1px solid var(--border)', padding: '14px 20px', flexShrink: 0 }}>
+              <label style={{ display: 'block', fontSize: 12, color: 'var(--muted-2)', marginBottom: 4 }}>TTS model family</label>
+              <select value={voiceTTSFamily} onChange={(e) => setVoiceTTSFamily(e.target.value)} style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', marginBottom: 12 }}>
                 <option>Flash</option>
                 <option>Standard</option>
                 <option>Neural</option>
               </select>
 
-              <div style={{marginTop:8}}>
-                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Stability</label>
-                <input type="range" min={0} max={1} step={0.01} value={stability} onChange={(e)=>setStability(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>More expressive</span><span>More consistent</span></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Stability <span style={{ float: 'right' }}>{stability.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={stability} onChange={(e) => setStability(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Speed <span style={{ float: 'right' }}>{speed.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={speed} onChange={(e) => setSpeed(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11, color: 'var(--muted-2)', marginBottom: 4 }}>Similarity <span style={{ float: 'right' }}>{similarity.toFixed(2)}</span></label>
+                  <input type="range" min={0} max={1} step={0.01} value={similarity} onChange={(e) => setSimilarity(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                </div>
               </div>
 
-              <div style={{marginTop:12}}>
-                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Speed</label>
-                <input type="range" min={0} max={1} step={0.01} value={speed} onChange={(e)=>setSpeed(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>Slower</span><span>Faster</span></div>
-              </div>
-
-              <div style={{marginTop:12}}>
-                <label style={{display:'block',marginBottom:6,color:'var(--muted-2)'}}>Similarity</label>
-                <input type="range" min={0} max={1} step={0.01} value={similarity} onChange={(e)=>setSimilarity(parseFloat(e.target.value))} style={{width:'100%'}} />
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:12,color:'var(--muted-2)'}}><span>Low</span><span>High</span></div>
-              </div>
-
-              <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
-                <button className="settings" onClick={()=>setIsVoiceModalOpen(false)}>Cancel</button>
-                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); console.log('Voice settings saved', {selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity}); }}>Save</button>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button className="settings" onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }}>Cancel</button>
+                <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(false); stopPreview(); console.log('Voice settings saved', { selectedVoiceId, selectedVoiceName: selectedVoice?.name, voiceTTSFamily, stability, speed, similarity }); }}>Save</button>
               </div>
             </div>
+
           </div>
         </div>
       )}
 
       {isPopupOpen && (
-        <div style={{position:'fixed',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.34)',zIndex:95,padding:20}}>
+        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.34)', zIndex: 95, padding: 20 }}>
           <div
             style={{
               width: 'min(520px, 92vw)',
@@ -1138,9 +1775,9 @@ function DashboardContent() {
               fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
             }}
           >
-            <div style={{fontSize: 22, fontWeight: 600, marginBottom: 8}}>Message</div>
-            <div style={{fontSize: 15, color: 'var(--muted)', lineHeight: 1.5}}>{popupMessage}</div>
-            <div style={{display:'flex',justifyContent:'flex-end',marginTop:16}}>
+            <div style={{ fontSize: 22, fontWeight: 600, marginBottom: 8 }}>Message</div>
+            <div style={{ fontSize: 15, color: 'var(--muted)', lineHeight: 1.5 }}>{popupMessage}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
               <button
                 type="button"
                 onClick={() => setIsPopupOpen(false)}

@@ -16,6 +16,22 @@ from routers import knowledge_base
 
 logger = get_logger("main")
 
+from sqlalchemy import text
+
+# ─── Migrate DB Schema ────────────────────────────────────────────────────────
+logger.info("Running schema migrations (if any)...")
+with engine.begin() as conn:
+    try:
+        conn.execute(text("ALTER TABLE agents ADD COLUMN language VARCHAR;"))
+        logger.info("Added 'language' column to agents table.")
+    except Exception:
+        pass
+    try:
+        conn.execute(text("ALTER TABLE agents ADD COLUMN selected_llm VARCHAR;"))
+        logger.info("Added 'selected_llm' column to agents table.")
+    except Exception:
+        pass
+
 # ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
 Base.metadata.create_all(bind=engine)

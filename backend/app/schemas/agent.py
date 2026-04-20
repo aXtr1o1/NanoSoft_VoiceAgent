@@ -33,6 +33,8 @@ class AgentCreate(BaseModel):
     admin_custom_prompt: str
 
     voice_id: str
+    language: Optional[str] = None
+    selected_llm: Optional[str] = None
     data_collection_fields: List[str] = []
 
     # Optional: ElevenLabs Knowledge Base document ID.
@@ -49,6 +51,8 @@ class AgentUpdate(BaseModel):
     admin_custom_prompt: Optional[str] = None
 
     voice_id: Optional[str] = None
+    language: Optional[str] = None
+    selected_llm: Optional[str] = None
     data_collection_fields: Optional[List[str]] = None
 
     # KB ID can also be updated if admin wants to attach a different KB
@@ -66,6 +70,8 @@ class AgentResponse(BaseModel):
     system_prompt: str
 
     voice_id: str
+    language: Optional[str] = None
+    selected_llm: Optional[str] = None
     data_collection_fields: List[str]
     created_at: datetime
     updated_at: datetime

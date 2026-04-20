@@ -12,7 +12,7 @@
 #     so it can be retrieved and re-merged when updating later.
 # ============================================================
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from uuid import UUID
 from typing import List
@@ -85,6 +85,8 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
         name=body.name,
         admin_custom_prompt=body.admin_custom_prompt,   # ← admin section only
         voice_id=body.voice_id,
+        language=body.language,
+        selected_llm=body.selected_llm,
         data_collection_fields=body.data_collection_fields,
         knowledge_base_ids=body.knowledge_base_ids        # ← KB attached here
     )
@@ -100,7 +102,9 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
         name=body.name,
         system_prompt=body.admin_custom_prompt,         # ← stored as admin section
         voice_id=body.voice_id,
-        data_collection_fields=body.data_collection_fields
+        data_collection_fields=body.data_collection_fields,
+        language=body.language,
+        selected_llm=body.selected_llm
     )
     db.add(agent)
     db.commit()
@@ -121,7 +125,7 @@ def list_agents(user_id: UUID, db: Session = Depends(get_db)):
     logger.info(f"Listing agents | user_id={user_id}")
 
     get_user_or_404(user_id, db)
-    agents = db.query(Agent).filter(Agent.user_id == user_id).all()
+    agents = db.query(Agent).filter(Agent.user_id == user_id).order_by(Agent.created_at.desc()).all()
 
     logger.info(f"Found {len(agents)} agents | user_id={user_id}")
     return agents
@@ -130,7 +134,11 @@ def list_agents(user_id: UUID, db: Session = Depends(get_db)):
 # ─── 3. Get Specific Agent ────────────────────────────────────────────────────
 
 @router.get("/{agent_id}", response_model=AgentResponse)
-def get_agent(agent_id: UUID, user_id: UUID, db: Session = Depends(get_db)):
+def get_agent(
+    agent_id: UUID,
+    user_id: UUID = Query(...),
+    db: Session = Depends(get_db)
+):
     """Returns a single agent by ID, only if it belongs to the requesting user."""
     logger.info(f"Fetching agent | agent_id={agent_id} | user_id={user_id}")
 
@@ -145,8 +153,8 @@ def get_agent(agent_id: UUID, user_id: UUID, db: Session = Depends(get_db)):
 @router.patch("/{agent_id}", response_model=AgentResponse)
 async def update_agent(
     agent_id: UUID,
-    user_id: UUID,
     body: AgentUpdate,
+    user_id: UUID = Query(...),
     db: Session = Depends(get_db)
 ):
     """
@@ -176,6 +184,12 @@ async def update_agent(
     if body.voice_id is not None:
         agent.voice_id = body.voice_id
 
+    if body.language is not None:
+        agent.language = body.language
+
+    if body.selected_llm is not None:
+        agent.selected_llm = body.selected_llm
+
     if body.data_collection_fields is not None:
         agent.data_collection_fields = body.data_collection_fields
 
@@ -188,7 +202,9 @@ async def update_agent(
         admin_custom_prompt=agent.system_prompt,        # ← re-merged inside service
         voice_id=agent.voice_id,
         data_collection_fields=agent.data_collection_fields,
-        knowledge_base_ids=body.knowledge_base_ids        # ← pass new KB ID if provided
+        knowledge_base_ids=body.knowledge_base_ids,       # ← pass new KB ID if provided
+        language=agent.language,
+        selected_llm=agent.selected_llm
     )
 
     db.commit()
@@ -201,7 +217,11 @@ async def update_agent(
 # ─── 5. Delete Agent ──────────────────────────────────────────────────────────
 
 @router.delete("/{agent_id}")
-async def delete_agent(agent_id: UUID, user_id: UUID, db: Session = Depends(get_db)):
+async def delete_agent(
+    agent_id: UUID,
+    user_id: UUID = Query(...),
+    db: Session = Depends(get_db)
+):
     """Deletes the agent from both ElevenLabs and the local database."""
     logger.info(f"Deleting agent | agent_id={agent_id} | user_id={user_id}")
 

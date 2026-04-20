@@ -13,6 +13,152 @@ type KnowledgeBaseProps = {
   backendUrl?: string;
 };
 
+function DotsIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+      <circle cx="3" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+      <circle cx="13" cy="8" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ConfirmationModal({
+  title,
+  message,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      onClick={onCancel}
+      style={{
+        position: "fixed", inset: 0,
+        background: "rgba(0,0,0,0.72)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 2000, padding: 20,
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg)",
+          borderRadius: 14,
+          border: "1px solid var(--border)",
+          width: "100%", maxWidth: 360,
+          padding: 24,
+          textAlign: "center",
+          boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+        }}
+      >
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
+        <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={onCancel}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--surface)",
+              color: "var(--fg)", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "none", background: "#ff4d4d",
+              color: "white", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RenameModal({
+  currentName,
+  onConfirm,
+  onCancel,
+}: {
+  currentName: string;
+  onConfirm: (newName: string) => void;
+  onCancel: () => void;
+}) {
+  const [newName, setNewName] = useState(currentName);
+  return (
+    <div
+      onClick={onCancel}
+      style={{
+        position: "fixed", inset: 0,
+        background: "rgba(0,0,0,0.72)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 2000, padding: 20,
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg)",
+          borderRadius: 14,
+          border: "1px solid var(--border)",
+          width: "100%", maxWidth: 360,
+          padding: 24,
+          boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
+        }}
+      >
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--fg)", textAlign: "center" }}>Rename Document</h3>
+        <div style={{ marginBottom: 20 }}>
+          <input
+            type="text"
+            autoFocus
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && onConfirm(newName)}
+            style={{
+              width: "100%", padding: 12, borderRadius: 8, border: "1px solid var(--border)",
+              background: "var(--surface)", color: "var(--fg)", outline: "none", fontSize: 14
+            }}
+          />
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={onCancel}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "1px solid var(--border)", background: "var(--surface)",
+              color: "var(--fg)", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => onConfirm(newName)}
+            style={{
+              flex: 1, padding: "10px", borderRadius: 8,
+              border: "none", background: "var(--fg)",
+              color: "var(--bg)", cursor: "pointer", fontWeight: 600, fontSize: 13
+            }}
+          >
+            Rename
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: backendUrlProp = "" }: KnowledgeBaseProps) {
   const [isAddFilesOpen, setIsAddFilesOpen] = useState(false);
   const [isCreateTextOpen, setIsCreateTextOpen] = useState(false);
@@ -25,6 +171,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"text" | "file" | null>(null);
   const [activeKnowledgeBase, setActiveKnowledgeBase] = useState<KnowledgeBaseListItem | null>(null);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [renameId, setRenameId] = useState<string | null>(null);
 
   const BACKEND_URL = backendUrlProp || process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
@@ -142,6 +291,59 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
     }
   };
 
+  const handleDeleteKB = async (kb_id: string) => {
+    const userId = getUserId();
+    if (!BACKEND_URL || !userId) return;
+
+    try {
+      const response = await fetch(`${BACKEND_URL}/knowledge-bases/${kb_id}?user_id=${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+        headers: {
+          "user-id": userId,
+          "ngrok-skip-browser-warning": "true",
+        },
+      });
+
+      if (!response.ok) throw new Error("Failed to delete KB");
+
+      setKnowledgeBases(prev => prev.filter(k => k.id !== kb_id));
+    } catch (error) {
+      console.error("Delete KB failed:", error);
+      console.error("Failed to delete knowledge base.");
+    } finally {
+      setConfirmDeleteId(null);
+    }
+  };
+
+  const handleRenameKB = async (kb_id: string, newName: string) => {
+    if (!newName.trim()) return;
+    const userId = getUserId();
+    if (!BACKEND_URL || !userId) return;
+
+    try {
+      const formData = new FormData();
+      formData.append("name", newName.trim());
+
+      const response = await fetch(`${BACKEND_URL}/knowledge-bases/${kb_id}?user_id=${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        headers: {
+          "user-id": userId,
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: formData,
+      });
+
+      if (!response.ok) throw new Error("Failed to rename KB");
+
+      setKnowledgeBases(prev => prev.map(k => k.id === kb_id ? { ...k, name: newName.trim() } : k));
+    } catch (error) {
+      console.error("Rename KB failed:", error);
+      console.error("Failed to rename knowledge base.");
+    } finally {
+      setRenameId(null);
+    }
+  };
+
   const handleConfirmSave = async () => {
     if (confirmAction === "text") {
       await handleCreateText();
@@ -167,7 +369,25 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
   return (
     <>
+      {confirmDeleteId && (
+        <ConfirmationModal
+          title="Delete Document"
+          message="Are you sure you want to delete this document from the knowledge base? This action cannot be undone."
+          onConfirm={() => handleDeleteKB(confirmDeleteId)}
+          onCancel={() => setConfirmDeleteId(null)}
+        />
+      )}
+
+      {renameId && (
+        <RenameModal
+          currentName={knowledgeBases.find(k => k.id === renameId)?.name || ""}
+          onConfirm={(name) => handleRenameKB(renameId, name)}
+          onCancel={() => setRenameId(null)}
+        />
+      )}
+
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+
         <div>
           <h3 style={{ fontSize: 26, lineHeight: 1.2, marginBottom: 8, fontWeight: 600, letterSpacing: "0.2px" }}>Knowledge Base</h3>
         </div>
@@ -243,28 +463,104 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 <span></span>
               </div>
               {knowledgeBases.map((kb) => (
-                <button
-                  key={kb.id}
-                  type="button"
-                  onClick={() => setActiveKnowledgeBase(kb)}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "10px 12px",
-                    border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    background: "var(--surface)",
-                    cursor: "pointer",
-                    display: "grid",
-                    gridTemplateColumns: "2fr 1fr auto",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
+                <div 
+                  key={kb.id} 
+                  style={{ position: "relative" }}
                 >
-                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
-                  <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
-                </button>
+                  <div
+                    onClick={() => setActiveKnowledgeBase(kb)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 8,
+                      background: "var(--surface)",
+                      cursor: "pointer",
+                      display: "grid",
+                      gridTemplateColumns: "2fr 1fr auto auto",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
+                    
+                    <div style={{ position: "relative" }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuOpenId(menuOpenId === kb.id ? null : kb.id);
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                        onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                        style={{
+                          width: 26, height: 26, borderRadius: 6,
+                          border: "none", background: "transparent",
+                          color: "var(--muted-2)",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          cursor: "pointer", transition: "background 0.1s", padding: 0,
+                        }}
+                      >
+                        <DotsIcon />
+                      </button>
+
+                      {menuOpenId === kb.id && (
+                        <>
+                          <div 
+                            style={{ position: "fixed", inset: 0, zIndex: 90 }} 
+                            onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); }}
+                          />
+                          <div
+                            style={{
+                              position: "absolute", right: 0, top: 32,
+                              background: "var(--bg)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 8,
+                              boxShadow: "var(--shadow)",
+                              minWidth: 120,
+                              zIndex: 100,
+                              overflow: "hidden",
+                            }}
+                          >
+                            {[
+                              { label: "Rename", icon: "✎" },
+                              { label: "Delete", icon: "✕", danger: true },
+                            ].map((item, i) => (
+                              <div
+                                key={item.label}
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuOpenId(null);
+                                  if (item.label === "Delete") setConfirmDeleteId(kb.id);
+                                  if (item.label === "Rename") setRenameId(kb.id);
+                                }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = item.danger ? "rgba(255,85,85,0.12)" : "var(--surface)"}
+                                onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                style={{
+                                  display: "flex", alignItems: "center", gap: 8,
+                                  padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                  color: item.danger ? "#ff5555" : "var(--fg)",
+                                  cursor: "pointer", background: "var(--bg)",
+                                  borderTop: i > 0 ? "1px solid var(--border)" : "none",
+                                  transition: "background 0.1s",
+                                }}
+                              >
+                                <span style={{ fontSize: 12, opacity: 0.6 }}>{item.icon}</span>
+                                {item.label}
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
+                  </div>
+                </div>
               ))}
             </div>
           )}
