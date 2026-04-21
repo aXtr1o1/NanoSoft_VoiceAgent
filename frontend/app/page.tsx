@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
 import DashboardView from "./components/Dashboard";
 import KnowledgeBase from "./components/KnowledgeBase";
+import Logs from "./components/Logs";
 import Login from "../components/Login";
 import { getUserIdFromUrl, createUserHeader } from "./api/users";
 
@@ -127,7 +128,6 @@ function DashboardContent() {
   const [rulesAndTone, setRulesAndTone] = useState(
     "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers."
   );
-  const [dataFieldsInput, setDataFieldsInput] = useState("");
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseOption[]>([]);
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([]);
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
@@ -142,14 +142,7 @@ function DashboardContent() {
     console.log("Selected LLM", name);
   };
 
-  const parseDataCollectionFields = () => {
-    const lines = dataFieldsInput
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
 
-    return Array.from(new Set(lines));
-  };
 
 
   // LLM modal state
@@ -322,13 +315,11 @@ function DashboardContent() {
 
   const getMissingRequiredFields = () => {
     const missing: string[] = [];
-    const parsedDataFields = parseDataCollectionFields();
 
     if (!userId) missing.push("user_id");
     if (!agentName.trim()) missing.push("name");
     if (!rulesAndTone.trim()) missing.push("system_prompt");
     if (!selectedVoiceId) missing.push("voice_id");
-    if (parsedDataFields.length === 0) missing.push("data_fields");
 
     return missing;
   };
@@ -382,7 +373,6 @@ function DashboardContent() {
       voice_id: selectedVoiceId,
       language,
       selected_llm: selectedLLMId,
-      data_collection_fields: parseDataCollectionFields(),
       knowledge_base_ids: selectedKbIds,
       knowledge_base_id: selectedKbIds[0] || ""
     };
@@ -749,7 +739,7 @@ function DashboardContent() {
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
   const canCreateAgent = getMissingRequiredFields().length === 0;
 
-  const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history' | 'logs'>('dashboard');
   const [showLogin, setShowLogin] = useState(true);
 
   useEffect(() => {
@@ -762,7 +752,7 @@ function DashboardContent() {
   }, [searchParams]);
 
   const handleLogin = (userData: { userName: string; userId: string }) => {
-    const u = (userData.userId || "").trim() || "21bf348a-c519-4093-b699-ea6014ce48e3";
+    const u = (userData.userId || "").trim();
     try {
       localStorage.setItem("ns_user_name", userData.userName);
       localStorage.setItem("ns_user_id", u);
@@ -869,6 +859,7 @@ function DashboardContent() {
             </button>
             <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
             <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>History</button>
+            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>Logs</button>
 
           </nav>
 
@@ -1097,23 +1088,6 @@ function DashboardContent() {
                   </div>
                 </div>
 
-                {/* LLM Selection Panel */}
-                <div className="panel">
-                  <h3>LLM</h3>
-                  <div className="form-row">
-                    <label>Model</label>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <div style={{ fontWeight: 600 }}>{selectedLLM}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Primary</div>
-                      </div>
-                      <div>
-                        <button className="contact-sales" onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>Change</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
                 {/* Voices / Expressive Mode Panel */}
                 <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
                   <h3>Voices</h3>
@@ -1161,18 +1135,7 @@ function DashboardContent() {
                     <div className="char-count">{rulesAndTone.length}/2000 characters</div>
                   </div>
 
-                  <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
-                    <p style={{ marginBottom: 8 }}>
-                      <strong>Data Fields</strong>
-                    </p>
-                    <textarea
-                      className="behaviour-textarea"
-                      value={dataFieldsInput}
-                      onChange={(e) => setDataFieldsInput(e.target.value)}
-                      placeholder={"Enter the Fields"}
-                    />
-                    <div className="char-count">Enter one field per line</div>
-                  </div>
+
 
                   <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}) }}>
                     <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
@@ -1273,6 +1236,23 @@ function DashboardContent() {
                     </div>
                   </div>
                 </div>
+
+                <div className="panel" style={{ 
+                  marginTop: 16, 
+                  padding: '16px 22px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                    <h3 style={{ margin: 0, fontSize: 12 }}>LLM</h3>
+                    <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--fg)' }}>{selectedLLM}</div>
+                  </div>
+                  <button className="contact-sales" style={{ padding: '6px 14px', fontSize: 12 }} onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>
+                    Change
+                  </button>
+                </div>
+
                 {/* Homepage: LLM inline settings removed (kept in modal only) */}
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', width: 'fit-content', marginTop: 4, alignSelf: 'flex-end' }}>
@@ -1293,6 +1273,8 @@ function DashboardContent() {
             <div className="w-full">
               <AgentHistory />
             </div>
+          ) : view === 'logs' ? (
+            <Logs userId={userId} backendUrl={BACKEND_URL || ""} agents={dbAgents} />
           ) : (
             <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} onDeleteAgent={handleDeleteAgent} />
           )}
@@ -1324,7 +1306,7 @@ function DashboardContent() {
             {showModelList ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e) => setModelSearch(e.target.value)} placeholder="Search LLM" style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }} />
-                <div style={{ overflowY: 'auto', maxHeight: 340, paddingRight: 8 }}>
+                <div className="hide-scrollbar" style={{ overflowY: 'auto', maxHeight: 340 }}>
                   {modelGroups.map(g => {
                     const filtered = g.models.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase()) || ((m.description || m.desc) || '').toLowerCase().includes(modelSearch.toLowerCase()));
                     if (!filtered.length) return null;
