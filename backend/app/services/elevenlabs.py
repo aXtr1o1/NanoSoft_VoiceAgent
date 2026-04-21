@@ -50,6 +50,18 @@ TOOLS = [
                     "type": "string",
                     "description": "The caller's phone number used to link the ticket to their account."
                 },
+                "customer_name": {
+                    "type": "string",
+                    "description": "The caller's full name collected during the conversation."
+                },
+                "customer_email": {
+                    "type": "string",
+                    "description": "The caller's email address if provided, otherwise leave as empty string."
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
+                },
                 "issue_type": {
                     "type": "string",
                     "description": "The category of the issue. One of: HVAC, Electrical, Plumbing, Housekeeping.",
