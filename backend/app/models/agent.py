@@ -17,6 +17,8 @@ class Agent(Base):
     system_prompt = Column(Text, nullable=False)
     voice_id = Column(String, nullable=False)               # ElevenLabs voice_id
     data_collection_fields = Column(JSON, default=list)    # ["name", "email", "phone"]
+    language = Column(String, nullable=True)
+    selected_llm = Column(String, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

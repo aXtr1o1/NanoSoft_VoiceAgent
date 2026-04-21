@@ -16,10 +16,26 @@ from routers import knowledge_base
 
 logger = get_logger("main")
 
+from sqlalchemy import text
+
+# ─── Migrate DB Schema ────────────────────────────────────────────────────────
+logger.info("Running schema migrations (if any)...")
+with engine.begin() as conn:
+    try:
+        conn.execute(text("ALTER TABLE agents ADD COLUMN language VARCHAR;"))
+        logger.info("Added 'language' column to agents table.")
+    except Exception:
+        pass
+    try:
+        conn.execute(text("ALTER TABLE agents ADD COLUMN selected_llm VARCHAR;"))
+        logger.info("Added 'selected_llm' column to agents table.")
+    except Exception:
+        pass
+
 # ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
 Base.metadata.create_all(bind=engine)
-logger.info("Database tables ready ✅")
+logger.info("Database tables ready")
 
 # ─── FastAPI App ───────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -29,7 +45,9 @@ app = FastAPI(
         "Powered by ElevenLabs Conversational AI. "
         "Handles calls, ticket creation, and customer management."
     ),
-    version="1.0.0"
+    version="1.0.0",
+    root_path="/voiceagent-backend",
+    docs_url="/docs",
 )
 
 # ─── CORS ──────────────────────────────────────────────────────────────────────
@@ -54,8 +72,8 @@ app.include_router(knowledge_base.router)
 # These endpoints are called by ElevenLabs during live voice conversations
 app.include_router(webhook.router)
 
-logger.info("All routers registered ✅")
-logger.info("Webhook endpoints active at /webhook/* ✅")
+logger.info("All routers registered")
+logger.info("Webhook endpoints active at /webhook/*")
 
 
 # ─── Health Check ──────────────────────────────────────────────────────────────

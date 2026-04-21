@@ -1,6 +1,18 @@
 import { render, screen } from "@testing-library/react";
-import App from "../app/page"; // In Next.js, your main component is usually here
+import App from "../../app/page"; // Next.js app router entry
 import "@testing-library/jest-dom";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    prefetch: jest.fn(),
+    back: jest.fn(),
+    forward: jest.fn(),
+    refresh: jest.fn(),
+  }),
+  useSearchParams: () => new URLSearchParams(""),
+}));
 
 describe("App Component", () => {
   test("renders without crashing", () => {

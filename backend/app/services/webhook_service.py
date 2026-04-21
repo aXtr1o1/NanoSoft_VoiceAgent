@@ -62,29 +62,29 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
     if not query_text:
         return ChatToolResponse(success=False, response="query is required")
 
-    resolved_user_name = first_non_empty(request.client_name)
-    resolved_user_id = first_non_empty(request.client_id)
-
-    if not resolved_user_name:
-        resolved_user_name = "poc"
-        logger.warning("[CHAT BRIDGE] client_name missing — using fallback 'guest'")
-
-    if not resolved_user_id:
-        resolved_user_id = "1"
-        logger.warning("[CHAT BRIDGE] client_id missing — using fallback '1'")
+    resolved_user_id = first_non_empty(request.user_id)
+    resolved_name = first_non_empty(request.user_name, request.username)
 
     session_id = request.session_id or f"elv-{uuid.uuid4().hex[:12]}"
     payload = {
-        "query":     query_text,
-        "userName":  resolved_user_name,
-        "sessionId": session_id,
-        "userId":    str(resolved_user_id),
+        "query":       query_text,
+        "user_name":   resolved_name,
+        "userName":    resolved_name,
+        "user_id":     str(resolved_user_id) if resolved_user_id else None,
+        "userId":      str(resolved_user_id) if resolved_user_id else None,
+        "session_id":  session_id,
+        "sessionId":   session_id,
+        "client_name": request.client_name,
+        "client_id":   request.client_id,
     }
+
+    # Remove keys with None values so the payload contains exactly the requested fields.
+    payload = {k: v for k, v in payload.items() if v is not None}
 
     logger.info(
         "[CHAT BRIDGE] forwarding | endpoint=%s | username=%s | session_id=%s | query_len=%s",
         endpoint,
-        resolved_user_name,
+        resolved_name,
         session_id,
         len(query_text),
     )

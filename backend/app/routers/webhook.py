@@ -4,8 +4,10 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
+from uuid import UUID
 
 from database import get_db
+from models.user import User
 from schemas.webhook import (
     GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
@@ -97,7 +99,7 @@ async def webhook_get_ticket_status(
     "/chat",
     response_model=ChatToolResponse,
 )
-async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request):
+async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: Session = Depends(get_db)):
     """
     ElevenLabs AI calls this when the caller asks a knowledge/query question.
     Forwards to Ask-AI backend and returns the answer.
@@ -112,37 +114,68 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request):
                 return text
         return None
 
+    # Log the full incoming body to see what ElevenLabs is actually sending
+    logger.debug(f"FULL INCOMING BODY: {body.dict()}")
+
     headers = http_request.headers
 
-    # Resolve identity from body first, then headers as fallback
-    hdr_client_name = first_non_empty(
-        headers.get("client_name"),
-        headers.get("client-name"),
-        headers.get("username"),
-    )
-    hdr_client_id = first_non_empty(
-        headers.get("client_id"),
-        headers.get("client-id"),
-        headers.get("user_id"),
-    )
+    # 1. Fetch search key from header, fallback to body user_id for DB lookup
+    search_id = headers.get("user_id") or body.user_id or body.userId
+    logger.debug(f"DEBUG: Search key for database: {search_id}")
 
-    resolved_client_name = first_non_empty(body.client_name, hdr_client_name)
-    resolved_client_id   = first_non_empty(body.client_id,   hdr_client_id)
+    resolved_user_id = None
+    resolved_name = None
+
+    found_in_db = False
+    # 2. Database lookup using the found search_id
+    if search_id:
+        user = None
+        try:
+            # Try UUID lookup first
+            user_uuid = UUID(search_id)
+            user = db.query(User).filter(User.id == user_uuid).first()
+        except Exception:
+            user = None
+
+        if not user:
+            # Fallback to client_id lookup
+            user = db.query(User).filter(User.client_id == str(search_id)).first()
+
+        if user:
+            # 3. Fetch validated information from database
+            resolved_user_id = user.client_id
+            resolved_name = user.name
+            found_in_db = True
+            logger.debug(f"DB Identity Found | name={resolved_name} | client_id={resolved_user_id}")
+
+    # Fallback to body values ONLY if header/DB lookup failed
+    if not resolved_user_id:
+        resolved_user_id = body.user_id or body.userId
+    if not resolved_name:
+        resolved_name = body.user_name or body.userName or body.username
+
+    # If the user was NOT found in the DB, and we only have legacy fallbacks (guest/1),
+    # then we clean it for 8001 compatibility.
+    if not found_in_db:
+        if str(resolved_user_id) == "1" or (resolved_name and resolved_name.lower() == "guest"):
+            logger.debug("Cleaning unknown legacy identity for 8001 compatibility.")
+            resolved_user_id = None
+            resolved_name = "Guest"
 
     normalized_request = ChatToolRequest(
-        query=body.query,
-        message=body.message,
-        client_name=resolved_client_name,
-        client_id=resolved_client_id,
-        username=resolved_client_name,
-        user_id=resolved_client_id,
-        session_id=body.session_id,
+        query=body.query or body.message,
+        user_name=resolved_name or "Guest",
+        user_id=resolved_user_id,
+        session_id=body.session_id or f"gen-{UUID(int=0).hex[:12]}",
+        client_id=resolved_user_id,
+        client_name=resolved_name or "Guest"
     )
 
     logger.info(
-        "[TOOL CALL] query_tool | client_name=%s | client_id=%s | session_id=%s | query=%s",
-        normalized_request.client_name or "unknown",
-        normalized_request.client_id   or "unknown",
+        "[TOOL CALL] chat_bridge | user_id=%s | user_name=%s | client_name=%s | session_id=%s | query=%s",
+        normalized_request.user_id  or "unknown",
+        normalized_request.user_name or "unknown",
+        normalized_request.client_name or "none",
         normalized_request.session_id  or "new",
         (normalized_request.query or normalized_request.message or "")[:120],
     )

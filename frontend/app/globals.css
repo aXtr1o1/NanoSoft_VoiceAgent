@@ -1,543 +1,484 @@
 @import "tailwindcss";
 
+/* -------------------------------------------------------------------------- */
+/* Monochrome (Black/White) Design System — Dark by default                  */
+/* -------------------------------------------------------------------------- */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+
+  --bg: #0a0a0a;
+  --fg: #ffffff;
+
+  --muted: rgba(255, 255, 255, 0.72);
+  --muted-2: rgba(255, 255, 255, 0.48);
+
+  --surface: rgba(255, 255, 255, 0.03);
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-2: rgba(255, 255, 255, 0.16);
+
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.70);
+  --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.55);
+
+  --ring: 0 0 0 4px rgba(255, 255, 255, 0.14);
+
+  --radius: 14px;
+  --radius-sm: 10px;
 }
 
-/* Ensure theme variables update when theme class is applied to html/body */
-html.theme-dark {
-  --background: #000000 !important;
-  --foreground: #ffffff !important;
-}
 html.theme-light {
-  --background: #ffffff !important;
-  --foreground: #171717 !important;
+  color-scheme: light;
+  --bg: #ffffff;
+  --fg: #0a0a0a;
+  --muted: rgba(10, 10, 10, 0.65);
+  --muted-2: rgba(10, 10, 10, 0.42);
+  --surface: rgba(10, 10, 10, 0.02);
+  --surface-2: rgba(10, 10, 10, 0.035);
+  --border: rgba(10, 10, 10, 0.10);
+  --border-2: rgba(10, 10, 10, 0.14);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.10);
+  --shadow-sm: 0 6px 18px rgba(0, 0, 0, 0.08);
+  --ring: 0 0 0 4px rgba(10, 10, 10, 0.10);
+}
+
+/* theme-dark just reinforces the :root defaults for explicit class usage */
+html.theme-dark {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --fg: #ffffff;
+  --muted: rgba(255, 255, 255, 0.72);
+  --muted-2: rgba(255, 255, 255, 0.48);
+  --surface: rgba(255, 255, 255, 0.03);
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-2: rgba(255, 255, 255, 0.16);
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.70);
+  --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --ring: 0 0 0 4px rgba(255, 255, 255, 0.14);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-  
-  /* Fix Canvas rendering in dark mode */
-  canvas {
-    filter: brightness(1.2) contrast(1.1);
-  }
-  
-  /* Ensure SVG waveforms render on dark backgrounds */
-  svg {
-    filter: drop-shadow(0 0 10px rgba(0, 245, 255, 0.3));
-  }
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans", "Helvetica Neue",
+    sans-serif;
+  letter-spacing: -0.01em;
 }
-/* Modal open: blur background content and prevent interaction */
+
+/* -------------------------------------------------------------------------- */
+/* Subtle background treatment                                                */
+/* -------------------------------------------------------------------------- */
+
+.grid-bg {
+  position: relative;
+  isolation: isolate;
+}
+
+.grid-bg::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 55% at 60% 0%, rgba(255, 255, 255, 0.06), transparent 60%),
+    radial-gradient(60% 55% at 0% 40%, rgba(255, 255, 255, 0.04), transparent 60%),
+    linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.03));
+}
+
+html.theme-light .grid-bg::before {
+  background:
+    radial-gradient(60% 55% at 60% 0%, rgba(127, 127, 127, 0.12), transparent 60%),
+    radial-gradient(60% 55% at 0% 40%, rgba(127, 127, 127, 0.10), transparent 60%),
+    linear-gradient(to bottom, transparent, rgba(127, 127, 127, 0.06));
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* App Layout                                                                 */
+/* -------------------------------------------------------------------------- */
+
+.NanoSoft-root {
+  display: flex;
+  min-height: 100vh;
+  background: transparent;
+}
+
+.NanoSoft-sidebar {
+  width: 280px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.03);
+  border-right: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+}
+
+html.theme-light .NanoSoft-sidebar {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.sidebar-top {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.logo {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  opacity: 0.9;
+}
+
+.brand {
+  font-weight: 750;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.subtitle {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.sidebar-nav {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease, color 140ms ease;
+}
+
+.nav-item:hover {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.nav-item:active {
+  transform: translateY(1px);
+}
+
+.nav-item.active {
+  background: var(--surface-2);
+  border-color: var(--border-2);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.theme-toggle {
+  padding: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.theme-toggle:hover {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+}
+
+.NanoSoft-main {
+  flex: 1;
+  padding: 26px 28px;
+  height: 100vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.NanoSoft-main::-webkit-scrollbar {
+  width: 10px;
+}
+.NanoSoft-main::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.NanoSoft-main::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+html.theme-light .NanoSoft-main {
+  scrollbar-color: rgba(127, 127, 127, 0.22) transparent;
+}
+
+.main-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.agent-name {
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.content-grid {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 18px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Surfaces / Controls                                                        */
+/* -------------------------------------------------------------------------- */
+
+.panel {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(12px);
+}
+
+html.theme-light .panel {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.panel.large {
+  min-height: 320px;
+}
+
+.panel h3,
+.panel h4 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.form-row label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--fg);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+/* Force the native OS dropdown popup to render in dark mode */
+select {
+  color-scheme: dark;
+}
+
+html.theme-light input,
+html.theme-light select,
+html.theme-light textarea {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+html.theme-light select {
+  color-scheme: light;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--border-2);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--fg);
+  box-shadow: var(--ring);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted-2);
+}
+
+select option {
+  background: #111;
+  color: #fff;
+}
+
+html.theme-light select option {
+  background: #fff;
+  color: #111;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.char-count {
+  font-size: 11px;
+  color: var(--muted-2);
+  text-align: right;
+}
+
+.behaviour-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.behaviour-textarea {
+  min-height: 140px;
+}
+
+button {
+  font-family: inherit;
+}
+
+.call-Agent,
+.contact-sales,
+.settings {
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+html.theme-light .call-Agent,
+html.theme-light .contact-sales,
+html.theme-light .settings {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.call-Agent:hover,
+.contact-sales:hover,
+.settings:hover {
+  background: var(--surface-2);
+  border-color: var(--border-2);
+}
+
+.call-Agent:active,
+.contact-sales:active,
+.settings:active {
+  transform: translateY(1px);
+}
+
+/* Modals */
 .modal-open {
   filter: blur(6px);
   transition: filter 160ms ease;
 }
- * {
-          margin: 0;
-          padding: 0;
-          box-sizing: border-box;
-        }
 
-        body {
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-            'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-          background: #fafafa;
-          color: #111;
-        }
-
-        /* NanoSoft Root */
-        .NanoSoft-root {
-          display: flex;
-          min-height: 100vh;
-          background: #fafafa;
-          color: #111;
-        }
-
-        /* Sidebar */
-        .NanoSoft-sidebar {
-          width: 260px;
-          background: #fff;
-          border-right: 1px solid #eef2f5;
-          padding: 20px;
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-        }
-
-        .sidebar-top {
-          padding-bottom: 12px;
-          border-bottom: 1px solid #f0f0f0;
-        }
-
-        .logo {
-          font-size: 20px;
-          margin-bottom: 8px;
-          font-weight: 700;
-        }
-
-        .brand {
-          font-weight: 700;
-          font-size: 14px;
-          color: #111;
-          margin-bottom: 4px;
-        }
-
-        .subtitle {
-          font-size: 12px;
-          color: #6b7280;
-          margin-bottom: 8px;
-        }
-
-        /* Navigation */
-        .sidebar-nav {
-          display: flex;
-          flex-direction: column;
-          gap: 0;
-        }
-
-        .nav-item {
-          display: block;
-          width: 100%;
-          text-align: left;
-          padding: 10px;
-          border-radius: 6px;
-          background: transparent;
-          border: none;
-          color: #374151;
-          margin-bottom: 6px;
-          font-size: 13px;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .nav-item:hover {
-          background: #f3f4f6;
-        }
-
-        .nav-item.active {
-          background: #eef8ff;
-          color: #0b5cff;
-          font-weight: 500;
-        }
-
-        /* Sidebar Sections */
-        .sidebar-section {
-          margin-top: 8px;
-        }
-
-        .section-title {
-          font-size: 11px;
-          color: #6b7280;
-          text-transform: uppercase;
-          font-weight: 600;
-          margin-bottom: 6px;
-          padding: 0 4px;
-        }
-
-        .conv-item {
-          display: block;
-          width: 100%;
-          text-align: left;
-          padding: 8px;
-          border-radius: 6px;
-          background: transparent;
-          border: none;
-          color: #374151;
-          margin-bottom: 6px;
-          font-size: 13px;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .conv-item:hover {
-          background: #f3f4f6;
-        }
-
-        /* Sidebar Footer */
-        .sidebar-footer {
-          margin-top: auto;
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          padding-top: 12px;
-          border-top: 1px solid #f0f0f0;
-        }
-
-        .trial {
-          font-size: 13px;
-          color: #059669;
-          font-weight: 500;
-        }
-
-        .contact-sales {
-          width: 100%;
-          padding: 10px;
-          border-radius: 6px;
-          border: 1px solid #e6eef9;
-          background: #fff;
-          color: #374151;
-          font-size: 13px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .contact-sales:hover {
-          background: #f9fafb;
-          border-color: #d1d5db;
-        }
-
-        .settings {
-          width: 100%;
-          padding: 10px;
-          border-radius: 6px;
-          border: 1px solid #e6eef9;
-          background: #fff;
-          color: #374151;
-          font-size: 13px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .settings:hover {
-          background: #f9fafb;
-          border-color: #d1d5db;
-        }
-
-        /* Main Content */
-        .NanoSoft-main {
-          flex: 1;
-          padding: 24px;
-          height: 100vh;
-          overflow-y: auto;
-          -ms-overflow-style: none; /* IE and Edge */
-          scrollbar-width: none; /* Firefox */
-        }
-
-        /* Hide WebKit scrollbars while preserving scroll functionality */
-        .NanoSoft-main::-webkit-scrollbar {
-          width: 0px;
-          height: 0px;
-          display: none;
-        }
-
-        /* Header */
-        .main-header {
-          position: relative;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          margin-bottom: 24px;
-        }
-
-        .agent-name {
-          font-size: 20px;
-          font-weight: 700;
-          color: #111;
-        }
-
-        .agent-meta {
-          position: absolute;
-          left: 50%;
-          top: 50%;
-          transform: translate(-50%, -50%);
-          font-size: 12px;
-          color: #6b7280;
-          white-space: nowrap;
-        }
-
-        .header-right {
-          margin-left: auto;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .call-Agent {
-          padding: 8px 16px;
-          border-radius: 6px;
-          border: 1px solid #e6eef9;
-          background: #fff;
-          color: #374151;
-          font-size: 13px;
-          font-weight: 500;
-          cursor: pointer;
-          transition: all 0.15s ease;
-          min-width: 110px;
-        }
-
-        .call-Agent:hover {
-          border-color: #d1d5db;
-          background: #f9fafb;
-        }
-
-        /* Content Grid */
-        .content-grid {
-          display: grid;
-          grid-template-columns: 360px 1fr;
-          gap: 20px;
-        }
-
-        /* Panel */
-        .panel {
-          background: #fff;
-          border: 1px solid #eef2f5;
-          padding: 18px;
-          border-radius: 8px;
-          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-        }
-
-        .panel h3 {
-          font-size: 14px;
-          font-weight: 600;
-          color: #111;
-          margin-bottom: 16px;
-        }
-
-        .panel.large {
-          min-height: 320px;
-        }
-
-        /* Form Row */
-        .form-row {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-          margin-top: 12px;
-        }
-
-        .form-row label {
-          font-size: 13px;
-          color: #374151;
-          font-weight: 500;
-        }
-
-        .form-row select,
-        .form-row textarea {
-          padding: 10px;
-          border: 1px solid #e6eef5;
-          border-radius: 6px;
-          font-size: 13px;
-          color: #111;
-          background: #fff;
-          font-family: inherit;
-          transition: all 0.2s ease;
-        }
-
-        .form-row select:hover,
-        .form-row textarea:hover {
-          border-color: #d1d5db;
-        }
-
-        .form-row select:focus,
-        .form-row textarea:focus {
-          outline: none;
-          border-color: #0b5cff;
-          box-shadow: 0 0 0 3px rgba(11, 92, 255, 0.1);
-        }
-
-        .form-row select {
-          cursor: pointer;
-          appearance: none;
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%236b7280' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: right 10px center;
-          padding-right: 30px;
-        }
-
-        .form-row textarea {
-          resize: vertical;
-          min-height: 80px;
-        }
-
-        .char-count {
-          font-size: 11px;
-          color: #9ca3af;
-          text-align: right;
-          margin-top: 4px;
-        }
-
-        /* Behaviour Box */
-        .behaviour-box {
-          background: #fbfdff;
-          padding: 12px;
-          border-radius: 6px;
-          border: 1px solid #eef6ff;
-        }
-
-        .behaviour-box p {
-          font-size: 13px;
-          color: #374151;
-          margin-bottom: 12px;
-        }
-
-        .behaviour-box p:first-child {
-          font-weight: 600;
-          color: #111;
-        }
-
-        .behaviour-textarea {
-          width: 100%;
-          padding: 10px;
-          border: 1px solid #e6eef5;
-          border-radius: 6px;
-          font-size: 13px;
-          color: #111;
-          background: #fff;
-          font-family: inherit;
-          min-height: 120px;
-          resize: vertical;
-          margin-top: 8px;
-        }
-
-        .behaviour-textarea:focus {
-          outline: none;
-          border-color: #0b5cff;
-          box-shadow: 0 0 0 3px rgba(11, 92, 255, 0.1);
-        }
-
-        /* Responsive */
-        @media (max-width: 1024px) {
-          .content-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-
-        @media (max-width: 768px) {
-          .NanoSoft-root {
-            flex-direction: column;
-          }
-
-          .NanoSoft-sidebar {
-            width: 100%;
-            border-right: none;
-            border-bottom: 1px solid #eef2f5;
-            padding: 16px;
-          }
-
-          .NanoSoft-main {
-            padding: 16px;
-          }
-
-          .main-header {
-            flex-wrap: wrap;
-          }
-
-        }
-        /* Strict Black & White Dark Theme */
-        .theme-dark, .theme-dark body, .theme-dark .NanoSoft-root {
-          background: #000 !important;
-          color: #fff !important;
-        }
-
-        /* Force white text and black backgrounds, remove colored accents */
-        .theme-dark * {
-          color: #fff !important;
-          background-color: #000 !important;
-          border-color: rgba(255,255,255,0.06) !important;
-        }
-
-        .theme-dark a, .theme-dark button, .theme-dark input, .theme-dark select, .theme-dark textarea {
-          color: #fff !important;
-          background-color: #000 !important;
-          border-color: rgba(255,255,255,0.06) !important;
-        }
-
-        .theme-dark .nav-item.active {
-          background: rgba(255,255,255,0.02) !important;
-          color: #fff !important;
-        }
-
-        .theme-dark .nav-item:hover,
-        .theme-dark .conv-item:hover,
-        .theme-dark .contact-sales:hover,
-        .theme-dark .settings:hover {
-          background: rgba(255,255,255,0.03) !important;
-        }
-
-        /* Remove blue focus rings */
-        .theme-dark :focus {
-          outline: none !important;
-          box-shadow: none !important;
-          border-color: rgba(255,255,255,0.12) !important;
-        }
-
-        /* Panels and cards use pure black background with subtle borders */
-        .theme-dark .panel,
-        .theme-dark .behaviour-box,
-        .theme-dark .NanoSoft-sidebar,
-        .theme-dark .NanoSoft-main {
-          background: #000 !important;
-          color: #fff !important;
-          border: 1px solid rgba(255,255,255,0.06) !important;
-        }
-
-        /* Form controls appearance */
-        .theme-dark .form-row select,
-        .theme-dark .form-row textarea,
-        .theme-dark input,
-        .theme-dark select,
-        .theme-dark textarea {
-          background: #000 !important;
-          color: #fff !important;
-          border: 1px solid rgba(255,255,255,0.06) !important;
-        }
-
-        /* Ensure tables and headings are white */
-        .theme-dark table, .theme-dark th, .theme-dark td, .theme-dark h1, .theme-dark h2, .theme-dark h3 {
-          color: #fff !important;
-        }
-
-        /* Keep modal overlay neutral (no additional tint) */
-        .theme-dark .modal-open {
-          filter: blur(6px);
-          background: transparent !important;
-        }
-
-        /* Links as white, no accent colors */
-        .theme-dark a { color: #fff !important; text-decoration: underline; }
-
-        /* Theme toggle button styling */
-        .theme-toggle {
-          padding: 8px;
-          border-radius: 999px;
-          border: 1px solid rgba(0,0,0,0.08);
-          background: #fff;
-          color: #111;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .theme-dark .theme-toggle {
-          border: 1px solid rgba(255,255,255,0.06) !important;
-          background: #000 !important;
-          color: #fff !important;
-        }
-
-
-          .agent-meta,
-          .call-Agent {
-            margin-left: 0;
-            margin-top: 8px;
-            width: 100%;
-          }
-        
-
+/* Links */
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+}
+
+a:hover {
+  text-decoration-color: rgba(255, 255, 255, 0.55);
+}
+
+html.theme-light a {
+  text-decoration-color: rgba(127, 127, 127, 0.35);
+}
+
+html.theme-light a:hover {
+  text-decoration-color: rgba(127, 127, 127, 0.65);
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .NanoSoft-root {
+    flex-direction: column;
+  }
+  .NanoSoft-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .NanoSoft-main {
+    height: auto;
+    padding: 18px;
+  }
+}
+
+/* Scrollbar Utils */
+.hide-scrollbar {
+  -ms-overflow-style: none !important; /* IE and Edge */
+  scrollbar-width: none !important; /* Firefox */
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none !important; /* Chrome, Safari and Opera */
+  width: 0 !important;
+  height: 0 !important;
+}
