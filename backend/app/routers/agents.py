@@ -83,12 +83,11 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
     # admin_custom_prompt is passed here — fixed base is merged automatically
     elevenlabs_agent_id = await create_elevenlabs_agent(
         name=body.name,
-        admin_custom_prompt=body.admin_custom_prompt,   # ← admin section only
+        admin_custom_prompt=body.admin_custom_prompt,
         voice_id=body.voice_id,
         language=body.language,
         selected_llm=body.selected_llm,
-        data_collection_fields=body.data_collection_fields,
-        knowledge_base_ids=body.knowledge_base_ids        # ← KB attached here
+        knowledge_base_ids=body.knowledge_base_ids
     )
 
     logger.info(f"ElevenLabs agent created | elevenlabs_agent_id={elevenlabs_agent_id}")
@@ -96,13 +95,16 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
     # ── Save to DB ────────────────────────────────────────────────────────────
     # Storing admin_custom_prompt in system_prompt column.
     # We do NOT store the full merged prompt — it is always rebuilt dynamically.
+    from services.agent_config import get_agent_config
+    agent_config = await get_agent_config()
+
     agent = Agent(
         user_id=body.user_id,
         elevenlabs_agent_id=elevenlabs_agent_id,
         name=body.name,
-        system_prompt=body.admin_custom_prompt,         # ← stored as admin section
+        system_prompt=body.admin_custom_prompt,
         voice_id=body.voice_id,
-        data_collection_fields=body.data_collection_fields,
+        data_collection_fields=list(agent_config["data_collection_fields"].keys()),
         language=body.language,
         selected_llm=body.selected_llm
     )
@@ -199,10 +201,9 @@ async def update_agent(
     await update_elevenlabs_agent(
         elevenlabs_agent_id=agent.elevenlabs_agent_id,
         name=agent.name,
-        admin_custom_prompt=agent.system_prompt,        # ← re-merged inside service
+        admin_custom_prompt=agent.system_prompt,
         voice_id=agent.voice_id,
-        data_collection_fields=agent.data_collection_fields,
-        knowledge_base_ids=body.knowledge_base_ids,       # ← pass new KB ID if provided
+        knowledge_base_ids=body.knowledge_base_ids,
         language=agent.language,
         selected_llm=agent.selected_llm
     )
