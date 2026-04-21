@@ -21,6 +21,7 @@ from config import (
 )
 from services.prompt_builder import build_merged_prompt
 from logger import get_logger
+from services.agent_config import get_agent_config
 logger = get_logger("services.elevenlabs")
 
 HEADERS = {
@@ -239,7 +240,6 @@ async def create_elevenlabs_agent(
     name: str,
     admin_custom_prompt: str,
     voice_id: str,
-    data_collection_fields: list,
     knowledge_base_ids: List[str] = [],
     language: Optional[str] = None,
     selected_llm: Optional[str] = None,
@@ -258,6 +258,12 @@ async def create_elevenlabs_agent(
     # ── Step 1: Merge prompts ─────────────────────────────────────────────────
     merged_prompt = build_merged_prompt(admin_custom_prompt)
     logger.debug(f"Merged prompt length: {len(merged_prompt)} chars")
+
+    # ── Step 1b: Load agent config ────────────────────────────────────────────
+    
+    agent_config = await get_agent_config()
+    data_collection_fields = agent_config["data_collection_fields"]
+    logger.debug(f"Data collection fields loaded | fields={list(data_collection_fields.keys())}")
 
     # ── Step 2: Create all tools ──────────────────────────────────────────────
     tool_ids = await create_all_tools()
@@ -305,9 +311,9 @@ async def create_elevenlabs_agent(
             "data_collection": {
                 field: {
                     "type": "string",
-                    "description": f"Extract the {field.replace('_', ' ')} of the user"
+                    "description": description
                 }
-                for field in data_collection_fields
+                for field, description in data_collection_fields.items()
             }
         }
     }
@@ -351,7 +357,6 @@ async def update_elevenlabs_agent(
     name: str,
     admin_custom_prompt: str,
     voice_id: str,
-    data_collection_fields: list,
     knowledge_base_ids: List[str] = [],
     language: Optional[str] = None,
     selected_llm: Optional[str] = None,
@@ -360,8 +365,13 @@ async def update_elevenlabs_agent(
     logger.info(f"Updating ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
 
     merged_prompt = build_merged_prompt(admin_custom_prompt)
-    tool_ids = await create_all_tools()
 
+    from services.agent_config import get_agent_config
+    agent_config = await get_agent_config()
+    data_collection_fields = agent_config["data_collection_fields"]
+    logger.debug(f"Data collection fields loaded | fields={list(data_collection_fields.keys())}")
+
+    tool_ids = await create_all_tools()
     payload = {
         "name": name,
         "conversation_config": {
@@ -399,9 +409,9 @@ async def update_elevenlabs_agent(
             "data_collection": {
                 field: {
                     "type": "string",
-                    "description": f"Extract the {field.replace('_', ' ')} of the user"
+                    "description": description
                 }
-                for field in data_collection_fields
+                for field, description in data_collection_fields.items()
             }
         }
     }

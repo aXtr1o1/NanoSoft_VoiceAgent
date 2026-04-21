@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-
+from urllib.parse import quote_plus
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 PG_HOST = os.getenv("PG_HOST", "localhost")
@@ -16,7 +16,7 @@ ELEVENLABS_TIMEOUT_SECONDS = float(os.getenv("ELEVENLABS_TIMEOUT_SECONDS", "20")
 ELEVENLABS_CONNECT_TIMEOUT_SECONDS = float(os.getenv("ELEVENLABS_CONNECT_TIMEOUT_SECONDS", "8"))
 ELEVENLABS_MAX_RETRIES = int(os.getenv("ELEVENLABS_MAX_RETRIES", "1"))
 
-DATABASE_URL = f"postgresql://{PG_USER}:{PG_PASSWORD}@{PG_HOST}:{PG_PORT}/{PG_DATABASE}"
+DATABASE_URL = f"postgresql://{PG_USER}:{quote_plus(PG_PASSWORD)}@{PG_HOST}:{PG_PORT}/{PG_DATABASE}"
 
 
 # ── Nano AI additions ──────────────────────────────────────────────────────────
