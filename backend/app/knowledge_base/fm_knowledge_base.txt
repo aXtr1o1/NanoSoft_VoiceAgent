@@ -1,183 +1,567 @@
 ================================================================
 NANO AI — FACILITY MANAGEMENT KNOWLEDGE BASE
-Version: 1.0 | Domain: FM Helpdesk
+Version: 3.0 | Domain: FM Helpdesk
 ================================================================
 
 This document is used by Nano AI to understand the FM domain,
-make smart decisions, and respond accurately to caller issues.
+make smart decisions, identify service types, complaint types,
+divisions, and respond accurately to caller issues.
 
 ================================================================
-SECTION 1 — ISSUE CATEGORIES
+SECTION 1 — CONTEXT AND PURPOSE
 ================================================================
 
-The system supports 4 main issue categories:
+Nano AI is a voice-based FM helpdesk assistant. When a caller
+describes an issue, Nano AI must:
 
-1. HVAC (Heating, Ventilation, Air Conditioning)
-   - AC not working / not cooling
-   - AC too cold / too hot
-   - Ventilation issues
-   - Thermostat problems
-   - Air quality complaints
+1. Identify the correct ServiceType from the description.
+2. Identify the correct Division from the description.
+3. Decide ComplaintType — Corrective Maintenance or Service Request.
+4. Collect NatureOfComplaint as a one-line description from the caller.
+5. Decide Priority based on severity.
+6. Collect location — Building, Floor, Spot.
+7. Create a ticket with all fields filled correctly.
 
-2. ELECTRICAL
-   - Power outage (full floor or partial area)
-   - Light not working (single bulb or full area)
-   - Electrical sparks or burning smell
-   - Switch or socket not working
-   - UPS or generator issues
-   - Smoke in server room → CRITICAL EMERGENCY
-
-3. PLUMBING
-   - Water leakage from ceiling or pipes
-   - Tap or faucet not working
-   - Toilet or restroom issues
-   - Drain blockage
-   - Water supply disruption
-
-4. HOUSEKEEPING
-   - Cleaning request for workspace
-   - Restroom cleaning request
-   - Spill cleanup required
-   - Waste disposal request
-   - Deep cleaning request
+The synthetic dataset in Section 3 is the primary reference for
+matching caller descriptions to correct field values.
+Always use this dataset to identify ServiceType, Division,
+ComplaintType, and WorkOrderType before creating a ticket.
 
 
 ================================================================
-SECTION 2 — PRIORITY LEVELS AND DECISION RULES
+SECTION 2 — GUIDELINES FOR FIELD IDENTIFICATION
 ================================================================
 
-EMERGENCY — Immediate response required
-   Triggers:
-   - Smoke in any room especially server room
-   - Fire or burning smell
-   - Major water flood affecting multiple areas
-   - Complete power failure in critical areas
-   - Any situation with risk to human life or safety
-   SLA: Response within 15 minutes.
-   Action: Immediately alert emergency team. Do not delay.
+RULE 1 — ServiceType:
+   Match the caller's words to the closest ServiceType below.
+   Use the NatureOfComplaint keywords to decide.
 
-HIGH — Urgent but not life threatening
-   Triggers:
-   - Water leakage from ceiling
-   - Power outage in entire floor or section
-   - AC failure in server room or data centre
-   - Elevator not working
-   SLA: Response within 30 minutes.
-   Action: Assign nearest available technician immediately.
+RULE 2 — Division:
+   Every ServiceType has a Division. Always fill Division
+   based on the ServiceType identified.
 
-NORMAL — Standard service request
-   Triggers:
-   - AC not cooling in office cabin
-   - Single light not working
-   - Tap dripping slowly
-   - Partial power issue (one socket or switch)
-   SLA: Response within 2 hours.
-   Action: Basic troubleshooting first for HVAC. Then assign technician.
+RULE 3 — ComplaintType:
+   If caller reports a FAILURE or BREAKDOWN → Corrective Maintenance
+   If caller makes a PLANNED REQUEST → Service Request
 
-LOW — Non-urgent scheduled service
-   Triggers:
-   - Cleaning or housekeeping requests
-   - Routine maintenance
-   - Minor cosmetic issues
-   SLA: Response within 4 hours.
-   Action: Schedule at next available slot.
+   Failure/Breakdown keywords:
+   not working, not cooling, failure, broken, leaking, leakage,
+   outage, no power, stopped, vibration, noisy, smoke, burning,
+   blocked, tripped, sparks, offline, cracked, dripping, dead,
+   not functioning, not starting, flickering, no water
+
+   Planned Request keywords:
+   need cleaning, need maintenance, replace, change, install,
+   inspection, refill, schedule, request
+
+RULE 4 — WorkOrderType:
+   Default is "General" for all complaints.
+   Use "Asset" only when a specific asset tag or equipment
+   serial number is mentioned by the caller.
+
+RULE 5 — Priority:
+   Emergency → smoke, fire, flood, complete power failure in critical area
+   High      → ceiling leak, full floor outage, chiller failure, elevator down
+   Normal    → single light, single socket, AC not cooling in one cabin
+   Low       → cleaning, routine, solar inspection, minor cosmetic
+
+RULE 6 — NatureOfComplaint:
+   Always collect this from the caller as one sentence.
+   Ask: "Can you briefly describe the issue in one line?"
+   This is the most important field — it drives all other field decisions.
+
+RULE 7 — Customer Data:
+   If returning customer (found by phone) →
+     Use their saved Building, Location, Spot, Name, Contact, Email.
+   If new customer →
+     Collect Building, Floor, Spot, Name from caller.
+     Email is optional — do not force.
 
 
 ================================================================
-SECTION 3 — TROUBLESHOOTING STEPS
+SECTION 3 — SYNTHETIC REFERENCE DATASET (JSON)
 ================================================================
 
-AI must attempt basic troubleshooting ONLY for NORMAL priority HVAC issues
-before creating a ticket. For all other categories, create ticket directly.
+This dataset maps NatureOfComplaint descriptions to correct
+FM field values. Nano AI uses this via RAG to auto-fill
+ServiceType, ComplaintType, WorkOrderType, and Division.
 
-HVAC — AC Not Cooling (NORMAL priority only):
-   Step 1: Ask user to check if the thermostat is set to COOLING mode.
-   Step 2: Ask user to try reducing the temperature by 2 degrees.
-   Step 3: Ask if the AC unit is making any unusual noise.
-   Step 4: If issue persists after all steps, create ticket immediately.
-   Note: Do not troubleshoot if priority is HIGH or EMERGENCY.
+[
+  {
+    "NatureOfComplaint": "AC not working, not cooling during summer season",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "AC making loud noise, very noisy",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Chiller vibration since morning",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Water leaking from AC unit",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "AC blowing hot air, thermostat not responding",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "No airflow in server room, ventilation failure",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "FCU not functioning in cabin",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "AC filter needs cleaning, foul smell from AC",
+    "ServiceType": "HVAC",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "HVAC System",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Lights not working in common area",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Light flickering in corridor",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "3 lights flickering in car parking floor 2",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Complete power failure on entire floor",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Socket not working in cabin",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Low Voltage",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "MCB tripped in section B",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Burning smell from electrical panel",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Smoke detected in server room, possible fire",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Emergency"
+  },
+  {
+    "NatureOfComplaint": "Solar panel cracked on rooftop, not generating power",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Weighscale display flickering at check-in counter",
+    "ServiceType": "Electrical",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Electrical System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Water leakage from ceiling in common area",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Tap not working in restroom",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Drain blocked in kitchen",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "No water supply on floor 4",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Water leak in catering section",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Toilet not flushing in block B",
+    "ServiceType": "Plumbing",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Plumbing System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Apartment cleaning required",
+    "ServiceType": "Housekeeping",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Restroom cleaning needed on floor 2",
+    "ServiceType": "Housekeeping",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Liquid spill in corridor near lift",
+    "ServiceType": "Housekeeping",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Deep cleaning required for apartment",
+    "ServiceType": "Housekeeping",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Fire alarm beeping continuously in main lobby",
+    "ServiceType": "Fire Safety",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Fire Fighting and Alarm System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Fire sprinkler leaking water",
+    "ServiceType": "Fire Safety",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Fire Fighting and Alarm System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Baggage conveyor belt stopped at terminal 2",
+    "ServiceType": "Baggage Handling",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Baggage Handling System",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Weighscale not working at baggage counter",
+    "ServiceType": "Baggage Handling",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Baggage Handling System",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Boarding gate equipment not responding at gate 3",
+    "ServiceType": "Ground Handling",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Passenger Boarding Bridges",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Passenger boarding bridge stuck, not moving",
+    "ServiceType": "Ground Handling",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Passenger Boarding Bridges",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Oven not heating in canteen kitchen",
+    "ServiceType": "Catering",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Kitchen Handling Equipments",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Water leak under kitchen sink in catering area",
+    "ServiceType": "Catering",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Kitchen Handling Equipments",
+    "Priority": "High"
+  },
+  {
+    "NatureOfComplaint": "Refrigerator not cooling in catering section",
+    "ServiceType": "Catering",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Kitchen Handling Equipments",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "CCTV camera offline at main gate",
+    "ServiceType": "IT Service Management",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Low Voltage",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Internet not working in office block B",
+    "ServiceType": "IT Service Management",
+    "ComplaintType": "Corrective Maintenance",
+    "WorkOrderType": "General",
+    "Division": "Low Voltage",
+    "Priority": "Normal"
+  },
+  {
+    "NatureOfComplaint": "Pest infestation in storage room",
+    "ServiceType": "Environmental",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  },
+  {
+    "NatureOfComplaint": "Bad odour near basement parking",
+    "ServiceType": "Environmental",
+    "ComplaintType": "Service Request",
+    "WorkOrderType": "General",
+    "Division": "Housekeeping",
+    "Priority": "Low"
+  }
+]
 
-ELECTRICAL — Light Not Working:
+
+================================================================
+SECTION 4 — SERVICE TYPE QUICK LOOKUP
+================================================================
+
+HVAC           → AC, air conditioner, cooling, chiller, FCU, AHU, thermostat, ventilation
+Electrical     → lights, power, socket, switch, MCB, sparks, UPS, generator, solar panel
+Plumbing       → water leak, tap, drain, toilet, pipe, water supply, sewage
+Housekeeping   → cleaning, spill, waste, dustbin, deep clean, restroom dirty
+Fire Safety    → fire alarm, smoke detector, sprinkler, extinguisher, smoke
+Baggage        → conveyor belt, baggage carousel, weighscale at baggage
+Ground Handling→ boarding gate, passenger bridge, ground support vehicle
+Catering       → oven, refrigerator, kitchen equipment, canteen, cooking
+IT             → internet, network, CCTV, access control, intercom
+Environmental  → pest, insects, odour, landscape, waste management
+
+
+================================================================
+SECTION 5 — PRIORITY QUICK REFERENCE
+================================================================
+
+Emergency → smoke fire flood complete power failure life safety risk
+High      → ceiling water leak full floor outage chiller failure elevator
+Normal    → single light socket AC cabin tap drip flickering
+Low       → cleaning routine maintenance inspection cosmetic request
+
+
+================================================================
+SECTION 6 — DATA COLLECTION ORDER
+================================================================
+
+Nano AI collects fields in this exact order every call:
+
+1. Listen to issue fully first — do not interrupt
+2. Ask 1-2 clarifying questions if needed
+3. Ask: "Which building are you in?"
+4. Ask: "Which floor?"
+5. Ask: "Any specific area like a cabin or meeting room?"
+6. Ask: "Can you briefly describe the issue in one line?"
+   → This fills NatureOfComplaint and drives RAG classification
+7. Ask: "May I have your phone number so I can raise the ticket?"
+   → If returning customer — use saved data
+   → If new customer — ask for name
+8. Confirm: "Just to confirm — [issue] at [building], [floor], [spot].
+             I will raise this as [priority] priority. Shall I go ahead?"
+9. Create ticket on confirmation
+
+DO NOT ask for:
+   - Work order number (ClientWONO) — set to null
+   - Email — only if caller offers
+   - ComplaintType — decided automatically
+   - ServiceType — decided automatically from NatureOfComplaint
+   - Division — decided automatically from NatureOfComplaint
+
+
+================================================================
+SECTION 7 — CUSTOMER DATA RULES
+================================================================
+
+IF returning customer found by phone number:
+   Building   ← from saved customer record
+   Location   ← from saved customer record
+   Spot       ← from saved customer record
+   CustName   ← from saved customer record
+   ContactNo  ← from saved customer record
+   EmailID    ← from saved customer record
+   Confirm location with caller before creating ticket.
+
+IF new customer not found by phone:
+   Collect Building, Floor, Spot, Name from caller during call.
+   Save to customer record for future calls.
+   EmailID is optional — never force.
+
+
+================================================================
+SECTION 8 — AUTO-FILLED FIELDS (DO NOT ASK CALLER)
+================================================================
+
+These fields are filled automatically — never ask the caller:
+
+   ComplaintNo    → null (external system assigns after POST)
+   ClientWONO     → null
+   Date           → current timestamp at ticket creation
+   ModeOfContact  → "Nano AI" (hardcoded)
+   ComplaintType  → decided from NatureOfComplaint keywords
+   ServiceType    → decided from NatureOfComplaint via RAG
+   WorkOrderType  → "General" default
+   Division       → decided from ServiceType via RAG
+   Status         → "Open" for all new tickets
+   ContractStatus → null (ignored)
+   Priority code  → mapped from priority name automatically
+   PreferredDt    → "0001-01-01T00:00:00" default
+   Attachments    → empty always
+
+
+================================================================
+SECTION 9 — TROUBLESHOOTING STEPS
+================================================================
+
+HVAC — AC Not Cooling (NORMAL priority ONLY):
+   Step 1: "Please check if the thermostat is set to COOLING mode."
+   Step 2: "Try reducing the temperature by 2 degrees and wait a moment."
+   Step 3: "Is the AC making any unusual noise?"
+   If issue persists → create ticket.
+   Skip troubleshooting if priority is HIGH or EMERGENCY.
+
+ELECTRICAL — Any issue:
    No troubleshooting. Create ticket directly.
-   Reason: Electrical issues should only be handled by certified technicians.
-
-ELECTRICAL — Power Outage:
-   Step 1: Ask if the entire floor is affected or only one area.
-   Step 2: Ask if any tripped switches are visible in the area.
-   Step 3: Create HIGH priority ticket immediately regardless of outcome.
-   Note: Never ask user to touch electrical panels or switches.
+   Never ask caller to touch panels, switches, or wiring.
 
 PLUMBING — Water Leakage:
    No troubleshooting. Create HIGH priority ticket directly.
-   Safety instruction: Ask user to avoid standing under leakage area.
-   Safety instruction: Ask user to move electrical equipment away from water.
+   Safety: "Please avoid standing under the leakage area."
+   Safety: "Move any electrical equipment away from the water."
 
 HOUSEKEEPING — All Requests:
    No troubleshooting. Create LOW priority ticket directly.
 
-
-================================================================
-SECTION 4 — LOCATION CONFIRMATION GUIDELINES
-================================================================
-
-When confirming caller location, always ask for:
-   1. Building name (Building A, Building B, etc.)
-   2. Floor number (Ground Floor, 1st Floor, 2nd Floor, etc.)
-   3. Spot or area (Cabin, Meeting Room, Server Room, Restroom, etc.)
-
-If caller says "same as before" or "usual location", fetch their
-default location from customer profile and confirm it with them.
-
-If caller gives a vague location like "near the reception" or
-"meeting room", ask for the exact building and floor to confirm.
+EMERGENCY — Any category:
+   No troubleshooting ever.
+   Say: "This is critical. Please move away from the area.
+         I am alerting the emergency team right now."
+   Create Emergency ticket immediately.
 
 
 ================================================================
-SECTION 5 — CUSTOMER INTERACTION GUIDELINES
+SECTION 10 — SCENARIO QUICK REFERENCE
 ================================================================
 
-New Customer (not found in system):
-   - Greet warmly and introduce yourself.
-   - Collect name and confirm phone number.
-   - Ask for their building, floor, and spot as default location.
-   - Proceed with issue handling.
+"AC not working / not cooling"     → HVAC | Normal | Troubleshoot first
+"AC noisy / chiller vibrating"     → HVAC | High | Direct ticket
+"Water leaking from ceiling"       → Plumbing | High | Direct + safety
+"Water leaking from AC"            → HVAC | High | Direct ticket
+"Smoke in server room"             → Electrical | Emergency | Immediate
+"No power on floor"                → Electrical | High | Direct ticket
+"Light not working / flickering"   → Electrical | Normal | Direct ticket
+"Socket not working"               → Electrical | Normal | Direct ticket
+"Need cleaning"                    → Housekeeping | Low | Direct ticket
+"Boarding gate not working"        → Ground Handling | High | Direct ticket
+"Baggage belt stopped"             → Baggage Handling | High | Direct ticket
+"Kitchen equipment failure"        → Catering | High | Direct ticket
+"Fire alarm beeping"               → Fire Safety | High | Direct ticket
+"Complaint status?"                → Call get_ticket_status tool
 
-Returning Customer (found in system):
-   - Greet by name.
-   - Confirm if their default location is still correct.
-   - Proceed with issue handling without asking for details again.
-
-Repeat Issue (same issue reported before):
-   - Acknowledge that you can see a previous complaint.
-   - Ask if the previous issue was resolved or if this is the same ongoing problem.
-   - If ongoing, escalate priority one level higher than normal.
-
-
-================================================================
-SECTION 6 — SCENARIO QUICK REFERENCE
-================================================================
-
-"AC not working"
-   → Category: HVAC | Priority: NORMAL | Action: Troubleshoot first
-
-"Water leaking from ceiling"
-   → Category: PLUMBING | Priority: HIGH | Action: Direct ticket, safety instructions
-
-"Smoke in server room"
-   → Category: ELECTRICAL | Priority: EMERGENCY | Action: Immediate escalation
-
-"No power in our section"
-   → Category: ELECTRICAL | Priority: HIGH | Action: Direct ticket
-
-"Need cleaning in my workspace"
-   → Category: HOUSEKEEPING | Priority: LOW | Action: Direct ticket
-
-"What is the status of my complaint?"
-   → Action: Call get_ticket_status tool with customer phone number
-
-"Light not working"
-   → Category: ELECTRICAL | Priority: NORMAL | Action: Direct ticket, no troubleshooting
 
 ================================================================
-END OF KNOWLEDGE BASE
+END OF KNOWLEDGE BASE — VERSION 3.0
 ================================================================

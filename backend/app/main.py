@@ -22,13 +22,13 @@ from sqlalchemy import text
 logger.info("Running schema migrations (if any)...")
 with engine.begin() as conn:
     try:
-        conn.execute(text("ALTER TABLE agents ADD COLUMN language VARCHAR;"))
-        logger.info("Added 'language' column to agents table.")
+        conn.execute(text("ALTER TABLE tickets ADD COLUMN division VARCHAR;"))
+        logger.info("Added 'division' column to tickets table.")
     except Exception:
-        pass
+        pass 
     try:
-        conn.execute(text("ALTER TABLE agents ADD COLUMN selected_llm VARCHAR;"))
-        logger.info("Added 'selected_llm' column to agents table.")
+        conn.execute(text("ALTER TABLE tickets ADD COLUMN nature_of_complaint VARCHAR;"))
+        logger.info("Added 'nature_of_complaint' column to tickets table.")
     except Exception:
         pass
 

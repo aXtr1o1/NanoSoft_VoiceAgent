@@ -1,10 +1,7 @@
 # ============================================================
 # services/webhook_service.py
-# Business logic for all webhook tool calls from ElevenLabs.
-# ElevenLabs calls these when the AI needs to:
-#   1. Fetch or create a customer by phone number
-#   2. Create a ticket for the reported issue
-#   3. Get the latest ticket status for the caller
+# Updated: create_ticket now saves client_wo_no + nature_of_complaint
+#          and calls payload_builder to log the FM payload after creation.
 # ============================================================
 
 from sqlalchemy.orm import Session
@@ -20,8 +17,7 @@ from schemas.webhook import (
     ChatToolRequest, ChatToolResponse,
 )
 from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
-# CHAT_BRIDGE_URL must be the HTTP POST /chat endpoint of Ask-AI
-# Example: http://localhost:8000/chat   or   https://xxxx.ngrok.io/chat
+from services.payload_builder import build_fm_payload
 from logger import get_logger
 
 logger = get_logger("services.webhook")
@@ -56,8 +52,6 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
             response="Chat backend is WebSocket-only. Please expose an HTTP POST /chat endpoint."
         )
 
-    # Send both naming conventions to support different upstream schemas.
-    # Some backends expect message/session_id, others expect query/userName/sessionId.
     query_text = (request.query or request.message or "").strip()
     if not query_text:
         return ChatToolResponse(success=False, response="query is required")
@@ -77,16 +71,11 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
         "client_name": request.client_name,
         "client_id":   request.client_id,
     }
-
-    # Remove keys with None values so the payload contains exactly the requested fields.
     payload = {k: v for k, v in payload.items() if v is not None}
 
     logger.info(
         "[CHAT BRIDGE] forwarding | endpoint=%s | username=%s | session_id=%s | query_len=%s",
-        endpoint,
-        resolved_name,
-        session_id,
-        len(query_text),
+        endpoint, resolved_name, session_id, len(query_text),
     )
 
     try:
@@ -115,19 +104,12 @@ def get_customer_by_phone(
     request: GetCustomerRequest,
     db: Session
 ) -> GetCustomerResponse:
-    """
-    Called when ElevenLabs AI collects the caller's phone number.
-    Looks up the customer in DB.
-    - If found: returns their details so AI can greet by name and load location.
-    - If not found: returns exists=False so AI knows to collect their details.
-    """
     phone = request.phone.strip()
     logger.info(f"Looking up customer | phone={phone}")
 
     customer = db.query(Customer).filter(Customer.phone == phone).first()
 
     if customer:
-        # ← NEW: backfill name if it was missing
         if not customer.name and request.name:
             customer.name = request.name
             db.commit()
@@ -160,37 +142,32 @@ def create_ticket(
     db: Session
 ) -> CreateTicketResponse:
     """
-    Called when ElevenLabs AI has collected all issue details and is ready
-    to raise a service ticket. Looks up the customer by phone, then creates
-    the ticket linked to that customer.
-
-    If customer does not exist yet (new caller who gave details in conversation),
-    creates the customer record first, then creates the ticket.
+    Creates a ticket and logs the FM system payload.
+    New fields saved: client_wo_no, nature_of_complaint
     """
     phone = request.customer_phone.strip()
     logger.info(
         f"Creating ticket | phone={phone} | issue={request.issue_type} | "
-        f"priority={request.priority} | location={request.building}, {request.floor}, {request.spot}"
+        f"priority={request.priority} | location={request.building}, {request.floor}, {request.spot} | "
+        f"nature_of_complaint={request.nature_of_complaint}"
     )
 
     # ── Step 1: Find or create the customer ──────────────────────────────────
     customer = db.query(Customer).filter(Customer.phone == phone).first()
 
     if not customer:
-        # New customer — AI should have collected name + location before this
-        # We create a minimal record here; name will be updated if provided
-        logger.info(f"Customer not found during ticket creation — creating new record | phone={phone}")
+        logger.info(f"Customer not found — creating new record | phone={phone}")
         customer = Customer(
             id=uuid.uuid4(),
             phone=phone,
-            name=request.customer_name or None,    # ← NEW
-            email=request.customer_email or None,  # ← NEW
+            name=request.customer_name or None,
+            email=request.customer_email or None,
             building=request.building,
             floor=request.floor,
             spot=request.spot,
         )
         db.add(customer)
-        db.flush()  # Get the ID without committing yet
+        db.flush()
         logger.info(f"New customer record created | customer_id={customer.id}")
 
     # ── Step 2: Create the ticket ─────────────────────────────────────────────
@@ -204,19 +181,33 @@ def create_ticket(
         spot=request.spot,
         status="Open",
         created_at=datetime.utcnow(),
-        conversation_id=request.conversation_id or None,  # ← NEW
+        conversation_id=request.conversation_id or None,
+
+        # NEW fields
+        nature_of_complaint=request.nature_of_complaint or None,
+        division=request.division or None,
     )
     db.add(ticket)
     db.commit()
     db.refresh(ticket)
 
-    sla = SLA_MESSAGES.get(request.priority, "as soon as possible")
-    ticket_id_short = str(ticket.id).split("-")[0].upper()  # Short readable ID e.g. "A1B2C3D4"
-
     logger.info(
         f"Ticket created successfully | ticket_id={ticket.id} | "
         f"priority={request.priority} | issue={request.issue_type}"
     )
+
+    # ── Step 3: Build and LOG the FM payload (no POST yet) ────────────────────
+    try:
+        fm_payload = build_fm_payload(ticket=ticket, customer=customer)
+        logger.info(f"[FM PAYLOAD] Ready to POST | ticket_id={ticket.id}")
+        logger.info(f"[FM PAYLOAD] {fm_payload}")
+    except Exception as e:
+        # Payload build failure must NOT break ticket creation
+        logger.error(f"[FM PAYLOAD] Failed to build payload | ticket_id={ticket.id} | error={str(e)}")
+
+    # ── Step 4: Return response to voice agent ────────────────────────────────
+    sla = SLA_MESSAGES.get(request.priority, "as soon as possible")
+    ticket_id_short = str(ticket.id).split("-")[0].upper()
 
     return CreateTicketResponse(
         success=True,
@@ -236,15 +227,9 @@ def get_ticket_status(
     request: GetTicketStatusRequest,
     db: Session
 ) -> GetTicketStatusResponse:
-    """
-    Called when the caller asks about the status of their complaint.
-    Looks up the most recent open or in-progress ticket for the customer.
-    Returns status details for the AI to read out to the caller.
-    """
     phone = request.customer_phone.strip()
     logger.info(f"Fetching ticket status | phone={phone}")
 
-    # ── Find the customer first ───────────────────────────────────────────────
     customer = db.query(Customer).filter(Customer.phone == phone).first()
 
     if not customer:
@@ -254,19 +239,17 @@ def get_ticket_status(
             message="No customer record found for this phone number. No tickets available."
         )
 
-    # ── Find their most recent active ticket ──────────────────────────────────
     ticket = (
         db.query(Ticket)
         .filter(
             Ticket.customer_id == customer.id,
-            Ticket.status.in_(["Open", "In Progress"])  # Only active tickets
+            Ticket.status.in_(["Open", "In Progress"])
         )
-        .order_by(Ticket.created_at.desc())             # Most recent first
+        .order_by(Ticket.created_at.desc())
         .first()
     )
 
     if not ticket:
-        # Check if they have any resolved tickets
         resolved_ticket = (
             db.query(Ticket)
             .filter(Ticket.customer_id == customer.id)
@@ -295,7 +278,6 @@ def get_ticket_status(
                 message="No tickets found for your account. You have not raised any complaints yet."
             )
 
-    # ── Active ticket found — return its status ───────────────────────────────
     ticket_id_short = str(ticket.id).split("-")[0].upper()
     sla = SLA_MESSAGES.get(ticket.priority, "as soon as possible")
 
@@ -319,3 +301,105 @@ def get_ticket_status(
             f"Expected resolution is {sla} from the time it was raised."
         )
     )
+async def get_locations_for_user(
+    sub_user_id: str,
+    fm_url: str,
+    fm_auth_token: str,
+    fm_userid_header: str,
+) -> str:
+    """
+    Calls the FM complaintSelect API with the given sub_user_id.
+    Processes the raw response into a structured location context string
+    that can be injected into the ElevenLabs agent as a dynamic variable.
+ 
+    Returns:
+        A formatted string listing buildings → floors → spots.
+        Returns empty string "" if call fails or no data found.
+    """
+    logger.info(f"[GET LOCATIONS] Fetching locations | sub_user_id={sub_user_id}")
+ 
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
+            response = await client.post(
+                fm_url,
+                headers={
+                    "x-auth": fm_auth_token,
+                    "userid": fm_userid_header,
+                    "Content-Type": "application/json",
+                    "accept": "*/*",
+                },
+                json={"UserID": str(sub_user_id)},
+            )
+ 
+        if response.status_code != 200:
+            logger.error(
+                f"[GET LOCATIONS] API error | status={response.status_code} | sub_user_id={sub_user_id}"
+            )
+            return ""
+ 
+        data = response.json()
+        records = data.get("Output", {}).get("data", [])
+ 
+        if not records:
+            logger.warning(f"[GET LOCATIONS] No data returned | sub_user_id={sub_user_id}")
+            return ""
+ 
+        logger.info(f"[GET LOCATIONS] {len(records)} records received | sub_user_id={sub_user_id}")
+        return _build_location_context(records)
+ 
+    except Exception as e:
+        logger.error(f"[GET LOCATIONS] Failed | sub_user_id={sub_user_id} | error={str(e)}")
+        return ""
+ 
+ 
+def _build_location_context(records: list) -> str:
+    """
+    Transforms the raw FM API records into a clean hierarchical
+    location string for the voice agent to use as knowledge.
+ 
+    Structure:
+        Building Name
+          Floor Name
+            - Spot Name (Spot Type)
+    """
+    # Group: buildings → floors → spots
+    buildings: dict = {}
+ 
+    for rec in records:
+        b_name = rec.get("BuildingName", "").strip()
+        f_name = rec.get("FloorName", "").strip()
+        s_name = rec.get("SpotName", "").strip()
+        s_type = rec.get("SpotTypeName", "").strip()
+ 
+        if not b_name or not f_name or not s_name:
+            continue
+ 
+        if b_name not in buildings:
+            buildings[b_name] = {}
+ 
+        if f_name not in buildings[b_name]:
+            buildings[b_name][f_name] = []
+ 
+        spot_label = f"{s_name} ({s_type})" if s_type else s_name
+        if spot_label not in buildings[b_name][f_name]:
+            buildings[b_name][f_name].append(spot_label)
+ 
+    if not buildings:
+        return ""
+ 
+    # Build formatted string
+    lines = ["AVAILABLE LOCATIONS FOR THIS USER:"]
+    lines.append("")
+ 
+    for b_idx, (building, floors) in enumerate(buildings.items(), 1):
+        lines.append(f"Building {b_idx}: {building}")
+        for floor, spots in floors.items():
+            lines.append(f"  Floor: {floor}")
+            for spot in spots:
+                lines.append(f"    - {spot}")
+        lines.append("")
+ 
+    context = "\n".join(lines).strip()
+    logger.info(f"[GET LOCATIONS] Location context built | buildings={len(buildings)}")
+    return context
+ 

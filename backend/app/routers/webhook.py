@@ -12,8 +12,9 @@ from schemas.webhook import (
     GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
-    ChatToolRequest, ChatToolResponse,
+    ChatToolRequest, ChatToolResponse,GetLocationsRequest
 )
+from services.webhook_service import get_locations_for_user
 from services.webhook_service import (
     get_customer_by_phone,
     create_ticket,
@@ -187,3 +188,45 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     except Exception as e:
         logger.error(f"[TOOL ERROR] chat_bridge failed: {e}")
         raise HTTPException(status_code=500, detail=f"Chat bridge failed: {str(e)}")
+# ─── Tool 5: Get Locations for User (sub_user_id) ─────────────────────────────
+ 
+@router.post(
+    "/get-locations",
+    summary="Fetch and structure FM locations for a given sub_user_id",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_get_locations(request: GetLocationsRequest):
+    """
+    Called by the frontend BEFORE starting an ElevenLabs session.
+ 
+    Flow:
+      1. Frontend passes sub_user_id from URL param.
+      2. This endpoint calls the FM complaintSelect API.
+      3. Processes raw data into a structured location context string.
+      4. Returns it to the frontend to inject as a dynamic variable.
+ 
+    If sub_user_id is missing or API fails → returns empty location_context
+    so the agent falls back to asking the caller for location freely.
+    """
+    logger.info(f"[TOOL CALL] get_locations | sub_user_id={request.sub_user_id}")
+ 
+    if not request.sub_user_id or not request.sub_user_id.strip():
+        logger.warning("[GET LOCATIONS] sub_user_id is empty — returning empty context")
+        return {"location_context": ""} 
+    try:
+        location_context = await get_locations_for_user(
+        sub_user_id=request.sub_user_id.strip(),
+        fm_url=request.fm_url,
+        fm_auth_token=request.fm_auth_token,
+        fm_userid_header=request.fm_userid_header,
+    )
+        logger.info(
+            f"[TOOL RESULT] get_locations | sub_user_id={request.sub_user_id} | "
+            f"context_length={len(location_context)}"
+        )
+        return {"location_context": location_context}
+ 
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] get_locations failed | sub_user_id={request.sub_user_id} | error={str(e)}")
+        return {"location_context": ""}
+ 

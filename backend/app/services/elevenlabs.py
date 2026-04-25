@@ -64,7 +64,7 @@ TOOLS = [
     },
     {
         "name": "create_ticket",
-        "description": "Create a service ticket after confirming the issue type, priority, and location with the caller.",
+        "description": "Create a service ticket after confirming the issue type, priority, location, work order number, and nature of complaint with the caller.",
         "url": f"{BACKEND_URL}/webhook/create-ticket",
         "schema": {
             "type": "object",
@@ -106,6 +106,18 @@ TOOLS = [
                 "spot": {
                     "type": "string",
                     "description": "The specific spot or area such as cabin, meeting room, or server room."
+                },
+                "client_wo_no": {
+                    "type": "string",
+                    "description": "The work order number provided by the caller. Ask the caller: do you have a work order number for this?"
+                },
+                "nature_of_complaint": {
+                    "type": "string",
+                    "description": "One-line description of the issue as described by the caller."
+                },
+                "division": {
+                    "type": "string",
+                    "description": "Division auto-identified from the issue type and nature of complaint."
                 }
             },
             "required": ["customer_phone", "issue_type", "priority", "building", "floor"]
