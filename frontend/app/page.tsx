@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AgentHistory from "./components/Histroy";
 import DashboardView from "./components/Dashboard";
 import KnowledgeBase from "./components/KnowledgeBase";
+import Logs from "./components/Logs";
 import Login from "../components/Login";
 import { getUserIdFromUrl, createUserHeader } from "./api/users";
 
@@ -127,29 +128,21 @@ function DashboardContent() {
   const [rulesAndTone, setRulesAndTone] = useState(
     "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers."
   );
-  const [dataFieldsInput, setDataFieldsInput] = useState("");
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseOption[]>([]);
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([]);
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
   const [isCallingAgent, setIsCallingAgent] = useState(false);
   const [dbAgents, setDbAgents] = useState<DbAgent[]>([]);
   const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
-  const [isCallDropdownOpen, setIsCallDropdownOpen] = useState(false);
+  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [showValidationGlow, setShowValidationGlow] = useState(false);
-  const callDropdownRef = useRef<HTMLDivElement | null>(null);
   const handleSelectLLM = (name: string) => {
     console.log("Selected LLM", name);
   };
 
-  const parseDataCollectionFields = () => {
-    const lines = dataFieldsInput
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
 
-    return Array.from(new Set(lines));
-  };
 
 
   // LLM modal state
@@ -246,6 +239,8 @@ function DashboardContent() {
   const [popupMessage, setPopupMessage] = useState("");
   const [isPopupOpen, setIsPopupOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isLanguageMenuOpen, setIsLanguageMenuOpen] = useState(false);
+  const [isGreetingModeMenuOpen, setIsGreetingModeMenuOpen] = useState(false);
 
   const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
   const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
@@ -322,13 +317,11 @@ function DashboardContent() {
 
   const getMissingRequiredFields = () => {
     const missing: string[] = [];
-    const parsedDataFields = parseDataCollectionFields();
 
     if (!userId) missing.push("user_id");
     if (!agentName.trim()) missing.push("name");
     if (!rulesAndTone.trim()) missing.push("system_prompt");
     if (!selectedVoiceId) missing.push("voice_id");
-    if (parsedDataFields.length === 0) missing.push("data_fields");
 
     return missing;
   };
@@ -382,7 +375,6 @@ function DashboardContent() {
       voice_id: selectedVoiceId,
       language,
       selected_llm: selectedLLMId,
-      data_collection_fields: parseDataCollectionFields(),
       knowledge_base_ids: selectedKbIds,
       knowledge_base_id: selectedKbIds[0] || ""
     };
@@ -414,35 +406,50 @@ function DashboardContent() {
       });
       console.log("Agent saved successfully:", data);
       showPopupMessage("Agent saved successfully.");
-    } catch (error) {
+    } catch (error: any) {
       console.error("Save failed:", error);
-      showPopupMessage("Failed to save agent. Check required fields and backend logs.");
+      let errorMessage = "Failed to save agent. Please try again.";
+
+      try {
+        const errorData = JSON.parse(error.message);
+        const detail = errorData.detail;
+
+        if (detail) {
+          if (typeof detail === 'string') {
+            if (detail.includes("rag_documents_size_too_large")) {
+              errorMessage = "Knowledge Base is too large for the selected model. Please remove some documents or shorten your prompt.";
+            } else if (detail.includes("ElevenLabs error:")) {
+              const innerMatch = detail.match(/ElevenLabs error: (\{.*\})/);
+              if (innerMatch && innerMatch[1]) {
+                const inner = JSON.parse(innerMatch[1]);
+                if (inner.detail?.status === "rag_documents_size_too_large" || inner.detail?.message?.includes("too large")) {
+                  errorMessage = "Knowledge Base exceeds character limits (~41k). Please reduce document size or prompt length.";
+                } else {
+                  errorMessage = inner.detail?.message || inner.message || inner.detail || detail;
+                }
+              } else {
+                errorMessage = detail;
+              }
+            } else {
+              errorMessage = detail;
+            }
+          } else if (detail.message) {
+            errorMessage = detail.message;
+          } else {
+            errorMessage = JSON.stringify(detail);
+          }
+        }
+      } catch (e) {
+        if (error.message && error.message.length < 300) errorMessage = error.message;
+      }
+
+      showPopupMessage(errorMessage);
     } finally {
       setIsCallingAgent(false);
     }
   };
 
-  const handleCallAgent = () => {
-    setIsCallDropdownOpen((prev) => !prev);
-  };
 
-  const handleSelectAgentFromDropdown = (agent: DbAgent) => {
-    const selectedAgentId = agent.elevenlabs_agent_id || "";
-    if (!selectedAgentId) {
-      showPopupMessage("Selected agent id is missing.");
-      return;
-    }
-    localStorage.setItem("ns_last_agent_id", selectedAgentId);
-    localStorage.setItem("ns_last_agent_name", agent.name || "");
-    if (userId) {
-      sessionStorage.setItem("nanosoft_user_id", userId);
-    }
-    setIsCallDropdownOpen(false);
-
-    router.push(
-      `/Agents?agent_id=${encodeURIComponent(selectedAgentId)}&user_id=${encodeURIComponent(userId)}`
-    );
-  };
 
 
 
@@ -542,20 +549,7 @@ function DashboardContent() {
     }
   }, [isLLMModalOpen, showModelList]);
 
-  useEffect(() => {
-    const onMouseDown = (event: MouseEvent) => {
-      if (!callDropdownRef.current) return;
-      const target = event.target as Node;
-      if (!callDropdownRef.current.contains(target)) {
-        setIsCallDropdownOpen(false);
-      }
-    };
 
-    document.addEventListener("mousedown", onMouseDown);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-    };
-  }, []);
 
   useEffect(() => {
     if (!userId) {
@@ -682,8 +676,13 @@ function DashboardContent() {
         const list = Array.isArray(data?.models) ? data.models : [];
         setModels(list);
         if (list.length > 0 && !selectedLLM) {
-          setSelectedLLM(list[0].name);
-          setSelectedLLMId(list[0].id);
+          const geminiDefault = list.find((m: ModelOption) => 
+            m.name.toLowerCase().includes("gemini") && 
+            m.name.toLowerCase().includes("flash") && 
+            m.name.toLowerCase().includes("lite")
+          ) || list[0];
+          setSelectedLLM(geminiDefault.name);
+          setSelectedLLMId(geminiDefault.id);
         }
       })
       .catch(() => {
@@ -749,7 +748,7 @@ function DashboardContent() {
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || null;
   const canCreateAgent = getMissingRequiredFields().length === 0;
 
-  const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history' | 'logs'>('dashboard');
   const [showLogin, setShowLogin] = useState(true);
 
   useEffect(() => {
@@ -762,7 +761,7 @@ function DashboardContent() {
   }, [searchParams]);
 
   const handleLogin = (userData: { userName: string; userId: string }) => {
-    const u = (userData.userId || "").trim() || "21bf348a-c519-4093-b699-ea6014ce48e3";
+    const u = (userData.userId || "").trim();
     try {
       localStorage.setItem("ns_user_name", userData.userName);
       localStorage.setItem("ns_user_id", u);
@@ -869,6 +868,7 @@ function DashboardContent() {
             </button>
             <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
             <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>History</button>
+            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>Logs</button>
 
           </nav>
 
@@ -969,343 +969,55 @@ function DashboardContent() {
 
         <section className="NanoSoft-main">
           <header className="main-header">
-            <div className="agent-name">Agent</div>
-            <div className="header-right" ref={callDropdownRef} style={{ position: 'relative' }}>
+            <div className="agent-name"><h1>{view === 'dashboard' ? 'Overview' : view === 'config' ? 'Agent' : view.charAt(0).toUpperCase() + view.slice(1)}</h1></div>
+            <div className="header-right" style={{ position: 'relative' }}>
               {view === 'config' && (
-                <button className="call-Agent" onClick={handleCallAgent} style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle' }}>
-                  Call Agent
-                </button>
-              )}
-
-              {isCallDropdownOpen && (
-                <div
+                <button
+                  className="call-Agent"
+                  onClick={() => {
+                    refreshAgentData();
+                    setIsConfigModalOpen(true);
+                  }}
                   style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 8px)',
-                    right: 0,
-                    minWidth: 260,
-                    maxHeight: 300,
-                    overflowY: 'auto',
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 14,
-                    boxShadow: 'var(--shadow)',
-                    zIndex: 130,
-                    padding: 8,
+                    width: 'auto',
+                    minWidth: 110,
+                    height: 38,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    lineHeight: 1,
+                    verticalAlign: 'middle',
                   }}
                 >
-                  {isDbAgentsLoading ? (
-                    <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>Loading agents...</div>
-                  ) : dbAgents.length === 0 ? (
-                    <div style={{ padding: '10px 12px', color: 'var(--muted)', fontSize: 13 }}>No agents found for this user.</div>
-                  ) : (
-                    dbAgents.map((agent) => (
-                      <button
-                        key={agent.id}
-                        onClick={() => handleSelectAgentFromDropdown(agent)}
-                        style={{
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '10px 12px',
-                          border: 'none',
-                          borderRadius: 12,
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          fontSize: 13,
-                          marginBottom: 4,
-                        }}
-                      >
-                        {agent.name}
-                      </button>
-                    ))
-                  )}
-                </div>
+                  Create Agent
+                </button>
               )}
             </div>
           </header>
 
           {view === 'config' ? (
-            <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                <div className="panel">
-                  <h3>Model & Behaviour</h3>
-                  <div className="form-row" style={getFieldGlowStyle(["name"])}>
-                    <label>Agent Name</label>
-                    <input
-                      type="text"
-                      value={agentName}
-                      onChange={(e) => setAgentName(e.target.value)}
-                      placeholder="Enter agent name"
-                    />
-                  </div>
-                  <div className="form-row">
-                    {/* Custom models group */}
-                    {customModels.length > 0 && (
-                      <div style={{ marginBottom: 16 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Custom</div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
-                            <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                              <div>
-                                <div style={{ fontWeight: 600 }}>{m.name}</div>
-                                <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.desc || 'Custom model'}</div>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                <button onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <label>Language</label>
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
-                    >
-                      {isLanguagesLoading ? (
-                        <option>Loading...</option>
-                      ) : languages.length > 0 ? (
-                        languages.map((lang) => (
-                          <option key={lang.language} value={lang.language}>{lang.name}</option>
-                        ))
-                      ) : (
-                        <option disabled value="">No languages available</option>
-                      )}
-                    </select>
-                  </div>
-
-                  <div className="form-row">
-                    <label>Greeting Mode</label>
-                    <select
-                      value={greetingMode}
-                      onChange={(e) => setGreetingMode(e.target.value)}
-                    >
-                      <option>Standard Greeting Message</option>
-                      <option>Custom Message</option>
-                      <option>Contextual Greeting</option>
-                    </select>
-                  </div>
-
-                  <div className="form-row">
-                    <label>Greeting Message</label>
-                    <textarea
-                      value={greetingMessage}
-                      onChange={(e) => setGreetingMessage(e.target.value)}
-                    />
-                    <div className="char-count">{greetingMessage.length}/255 characters</div>
-                  </div>
-                </div>
-
-                {/* LLM Selection Panel */}
-                <div className="panel">
-                  <h3>LLM</h3>
-                  <div className="form-row">
-                    <label>Model</label>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <div style={{ fontWeight: 600 }}>{selectedLLM}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>Primary</div>
-                      </div>
-                      <div>
-                        <button className="contact-sales" onClick={() => { setModelSearch(''); setShowModelList(true); setIsLLMModalOpen(true); }}>Change</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Voices / Expressive Mode Panel */}
-                <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
-                  <h3>Voices</h3>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <div>
-                        <div style={{ fontWeight: 600 }}>
-                          {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
-                        </div>
-                        <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
-                          {selectedVoice?.category || "Primary"}
-                        </div>
-                      </div>
-                      <div>
-                        <button className="contact-sales" onClick={() => {
-                          setIsVoiceModalOpen(true);
-                          setVoiceLanguageFilter(language); // Set default filter to current agent language
-                        }}>Select</button>
-                      </div>
-                    </div>
-
-                    <div className="panel" style={{ border: "1px solid #eef2f5", padding: 12, borderRadius: 8 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <div style={{ fontWeight: 600 }}>Expressive Mode <span style={{ fontSize: 12, marginLeft: 8 }}>New</span></div>
-                      </div>
-                      <p style={{ marginTop: 8 }}>Enhance your agent with emotionally intelligent speech, natural intonation, and expressive audio tags.</p>
-                      {/* Enable/Dismiss buttons removed per request */}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                <div className="panel large">
-                  <h3>System Prompt</h3>
-                  <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
-                    <p>
-                      <strong>Rules and Tone</strong>
-                    </p>
-                    <textarea
-                      className="behaviour-textarea"
-                      value={rulesAndTone}
-                      onChange={(e) => setRulesAndTone(e.target.value)}
-                    />
-                    <div className="char-count">{rulesAndTone.length}/2000 characters</div>
-                  </div>
-
-                  <div style={{ marginTop: 16, ...(getFieldGlowStyle(["data_fields"]) || {}) }}>
-                    <p style={{ marginBottom: 8 }}>
-                      <strong>Data Fields</strong>
-                    </p>
-                    <textarea
-                      className="behaviour-textarea"
-                      value={dataFieldsInput}
-                      onChange={(e) => setDataFieldsInput(e.target.value)}
-                      placeholder={"Enter the Fields"}
-                    />
-                    <div className="char-count">Enter one field per line</div>
-                  </div>
-
-                  <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}) }}>
-                    <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {isKnowledgeBasesLoading ? (
-                        <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading knowledge bases...</div>
-                      ) : knowledgeBases.length === 0 ? (
-                        <div style={{ color: "var(--muted-2)", fontSize: 13 }}>No knowledge bases found for this user.</div>
-                      ) : (
-                        <>
-                          {selectedKnowledgeBaseIds.length > 0 ? (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                              {selectedKnowledgeBaseIds.map((selectedId) => {
-                                const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
-                                if (!selectedKb) return null;
-
-                                return (
-                                  <div
-                                    key={selectedId}
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: 8,
-                                      padding: "6px 10px",
-                                      borderRadius: 999,
-                                      border: "1px solid var(--border)",
-                                      background: "var(--surface-2)",
-                                      fontSize: 12,
-                                    }}
-                                  >
-                                    <span>{selectedKb.name}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedKnowledgeBaseIds((prev) => prev.filter((kbId) => kbId !== selectedId));
-                                      }}
-                                      aria-label={`Remove ${selectedKb.name}`}
-                                      style={{
-                                        border: "none",
-                                        background: "transparent",
-                                        color: "var(--muted-2)",
-                                        cursor: "pointer",
-                                        fontSize: 14,
-                                        lineHeight: 1,
-                                        padding: 0,
-                                      }}
-                                    >
-                                      x
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : null}
-
-                          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto", paddingRight: 4 }}>
-                            {knowledgeBases.map((kb) => {
-                              const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
-                              return (
-                                <button
-                                  key={kb.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedKnowledgeBaseIds((prev) =>
-                                      prev.includes(kb.elevenlabs_kb_id)
-                                        ? prev
-                                        : [...prev, kb.elevenlabs_kb_id]
-                                    );
-                                  }}
-                                  style={{
-                                    width: "100%",
-                                    textAlign: "left",
-                                    padding: "10px 12px",
-                                    borderRadius: 10,
-                                    border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
-                                    background: isSelected ? "var(--surface-2)" : "var(--surface)",
-                                    fontSize: 14,
-                                    cursor: "pointer",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "space-between",
-                                    gap: 10,
-                                  }}
-                                >
-                                  <span>{kb.name}</span>
-                                  <span style={{ fontSize: 12, color: isSelected ? "var(--fg)" : "var(--muted-2)" }}>
-                                    {isSelected ? "Selected" : "Select"}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                    <div style={{ marginTop: 10, fontSize: 12, color: "var(--muted-2)" }}>
-                      Selected knowledge bases: {selectedKnowledgeBaseIds.length}
-                    </div>
-                  </div>
-                </div>
-                {/* Homepage: LLM inline settings removed (kept in modal only) */}
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', width: 'fit-content', marginTop: 4, alignSelf: 'flex-end' }}>
-                  <button
-                    className="call-Agent"
-                    onClick={handleSaveAgent}
-                    disabled={isCallingAgent || !canCreateAgent}
-                    style={{ width: 'auto', minWidth: 110, height: 38, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, verticalAlign: 'middle', opacity: isCallingAgent || !canCreateAgent ? 0.5 : 1, cursor: isCallingAgent || !canCreateAgent ? 'not-allowed' : 'pointer' }}
-                  >
-                    {isCallingAgent ? "Creating..." : "Create Agent"}
-                  </button>
-                </div>
-              </div>
-            </div>
+            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
           ) : view === 'knowledge' ? (
             <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
           ) : view === 'history' ? (
             <div className="w-full">
               <AgentHistory />
             </div>
+          ) : view === 'logs' ? (
+            <Logs userId={userId} backendUrl={BACKEND_URL || ""} agents={dbAgents} />
           ) : (
-            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} onDeleteAgent={handleDeleteAgent} />
+            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
           )}
         </section>
       </main>
 
       {/* LLM Configuration Modal (rendered outside of main so blur doesn't affect it) */}
       {isLLMModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)', zIndex: 60 }}>
+        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)', zIndex: 200 }}>
           <div className="panel" style={{ width: 720, borderRadius: 10, padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <h3 style={{ margin: 0 }}>LLM</h3>
-              <button onClick={() => setIsLLMModalOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18 }}>✕</button>
+              <button onClick={() => setIsLLMModalOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 20, fontWeight: 800, cursor: 'pointer', opacity: 0.8, color: 'var(--fg)' }}>✕</button>
             </div>
 
             {/* Backup mode tabs (only Default shown) */}
@@ -1324,7 +1036,7 @@ function DashboardContent() {
             {showModelList ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <input ref={searchRef} aria-label="Search LLM" value={modelSearch} onChange={(e) => setModelSearch(e.target.value)} placeholder="Search LLM" style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }} />
-                <div style={{ overflowY: 'auto', maxHeight: 340, paddingRight: 8 }}>
+                <div className="hide-scrollbar" style={{ overflowY: 'auto', maxHeight: 340 }}>
                   {modelGroups.map(g => {
                     const filtered = g.models.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase()) || ((m.description || m.desc) || '').toLowerCase().includes(modelSearch.toLowerCase()));
                     if (!filtered.length) return null;
@@ -1421,7 +1133,7 @@ function DashboardContent() {
       {isVoiceModalOpen && (
         <div
           onClick={() => setIsVoiceModalOpen(false)}
-          style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 70, backdropFilter: 'blur(4px)' }}
+          style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 200, backdropFilter: 'blur(4px)' }}
         >
           <div className="panel" onClick={(e) => e.stopPropagation()} style={{ width: 540, maxHeight: '88vh', display: 'flex', flexDirection: 'column', borderRadius: 14, padding: 0, overflow: 'hidden' }}>
 
@@ -1431,7 +1143,7 @@ function DashboardContent() {
                 <h4 style={{ margin: 0, fontSize: 16 }}>Select Voice</h4>
                 {playingPreviewId && (() => { const pv = voices.find(v => v.voice_id === playingPreviewId); return pv ? <div style={{ fontSize: 11, color: 'var(--muted-2)', marginTop: 2 }}>▶ Previewing: {pv.name}</div> : null; })()}
               </div>
-              <button onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }} style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: 'var(--muted-2)', lineHeight: 1 }}>✕</button>
+              <button onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }} style={{ border: 'none', background: 'transparent', fontSize: 20, fontWeight: 800, cursor: 'pointer', color: 'var(--fg)', lineHeight: 1 }}>✕</button>
             </div>
 
             {/* Search & Filters */}
@@ -1478,7 +1190,7 @@ function DashboardContent() {
                   </button>
 
                   {isCategoryDropdownOpen && (
-                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', bottom: 'auto', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
                       <div onClick={() => { setVoiceCategoryFilter('All'); setIsCategoryDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceCategoryFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Categories</div>
                       {[
                         { id: 'conversational', name: 'Conversational' },
@@ -1523,7 +1235,7 @@ function DashboardContent() {
                   </button>
 
                   {isLanguageDropdownOpen && (
-                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 180, maxHeight: 300, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', bottom: 'auto', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 180, maxHeight: 300, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
                       <div onClick={() => { setVoiceLanguageFilter('All'); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Languages</div>
                       {languages.map(lang => (
                         <div key={lang.language} onClick={() => { setVoiceLanguageFilter(lang.language); setIsLanguageDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceLanguageFilter === lang.language ? 'var(--surface-2)' : 'transparent' }}>{lang.name}</div>
@@ -1560,7 +1272,7 @@ function DashboardContent() {
                   </button>
 
                   {isAccentDropdownOpen && (
-                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, maxHeight: 250, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', bottom: 'auto', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 160, maxHeight: 250, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', scrollbarWidth: 'none', msOverflowStyle: 'none' }} className="hide-scrollbar">
                       <div onClick={() => { setVoiceAccentFilter('All'); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Accents</div>
                       {Array.from(new Set(voices.map(v => v.labels?.accent).filter((a): a is string => !!a))).map(accent => (
                         <div key={accent} onClick={() => { setVoiceAccentFilter(accent); setIsAccentDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAccentFilter === accent ? 'var(--surface-2)' : 'transparent' }}>{accent}</div>
@@ -1597,7 +1309,7 @@ function DashboardContent() {
                   </button>
 
                   {isGenderDropdownOpen && (
-                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', bottom: 'auto', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
                       <div onClick={() => { setVoiceGenderFilter('All'); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Genders</div>
                       {Array.from(new Set(voices.map(v => v.labels?.gender || v.labels?.Gender).filter((g): g is string => !!g))).map(gender => (
                         <div key={gender} onClick={() => { setVoiceGenderFilter(gender); setIsGenderDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceGenderFilter === gender ? 'var(--surface-2)' : 'transparent' }}>{gender}</div>
@@ -1634,7 +1346,7 @@ function DashboardContent() {
                   </button>
 
                   {isAgeDropdownOpen && (
-                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
+                    <div style={{ position: 'absolute', top: 'calc(100% + 4px)', bottom: 'auto', left: 0, zIndex: 110, background: 'color-mix(in srgb, var(--bg) 90%, transparent)', border: '1px solid var(--border)', borderRadius: 12, minWidth: 140, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', padding: 4, backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', maxHeight: 250, overflowY: 'auto' }} className="hide-scrollbar">
                       <div onClick={() => { setVoiceAgeFilter('All'); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === 'All' ? 'var(--surface-2)' : 'transparent' }}>All Ages</div>
                       {Array.from(new Set(voices.map(v => v.labels?.age || v.labels?.Age).filter((a): a is string => !!a))).map(age => (
                         <div key={age} onClick={() => { setVoiceAgeFilter(age); setIsAgeDropdownOpen(false); }} style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, background: voiceAgeFilter === age ? 'var(--surface-2)' : 'transparent' }}>{age}</div>
@@ -1757,6 +1469,247 @@ function DashboardContent() {
               </div>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Agent Configuration Modal */}
+      {isConfigModalOpen && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          zIndex: 150
+        }}>
+          <div className="hide-scrollbar" style={{
+            width: '100%',
+            height: '100%',
+            overflowY: 'auto',
+            padding: '40px 60px',
+            position: 'relative',
+            background: 'var(--bg)'
+          }}>
+
+            <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+              <h2 style={{ margin: '0 0 40px', fontSize: 32, fontWeight: 750, letterSpacing: '-0.03em' }}>Agent Configuration</h2>
+
+              <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div className="panel">
+                    <h3>Model & Behaviour</h3>
+                    <div className="form-row" style={getFieldGlowStyle(["name"])}>
+                      <label>Agent Name</label>
+                      <input
+                        type="text"
+                        value={agentName}
+                        onChange={(e) => setAgentName(e.target.value)}
+                        placeholder="Enter agent name"
+                      />
+                    </div>
+                    <div className="form-row">
+                      {/* Custom models group */}
+                      {customModels.length > 0 && (
+                        <div style={{ marginBottom: 16 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Custom</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
+                              <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px', borderRadius: 8, border: '1px solid var(--border)' }}>
+                                <div>
+                                  <div style={{ fontWeight: 600 }}>{m.name}</div>
+                                  <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.desc || 'Custom model'}</div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                  <button onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: 'var(--muted-2)' }}>Language</label>
+                      <div style={{ position: 'relative' }}>
+                        <button
+                          type="button"
+                          onClick={() => { setIsLanguageMenuOpen(!isLanguageMenuOpen); setIsGreetingModeMenuOpen(false); }}
+                          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: 'var(--surface)', color: 'var(--fg)', textAlign: 'left', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                        >
+                          {languages.find(l => l.language === language)?.name || (isLanguagesLoading ? "Loading..." : language || "Select Language")}
+                          <span style={{ fontSize: 10, opacity: 0.5 }}>{isLanguageMenuOpen ? "▲" : "▼"}</span>
+                        </button>
+                        {isLanguageMenuOpen && (
+                          <div className="hide-scrollbar" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 200, marginTop: 4, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: 'var(--shadow)', maxHeight: 240, overflowY: 'auto', padding: 6, backdropFilter: 'blur(10px)' }}>
+                            {languages.map((lang) => (
+                              <div
+                                key={lang.language}
+                                onClick={() => { setLanguage(lang.language); setIsLanguageMenuOpen(false); }}
+                                style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, background: language === lang.language ? 'var(--surface-2)' : 'transparent', color: 'var(--fg)' }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-2)'}
+                                onMouseLeave={(e) => { if (language !== lang.language) e.currentTarget.style.background = 'transparent'; }}
+                              >
+                                {lang.name}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: 'var(--muted-2)' }}>Greeting Mode</label>
+                      <div style={{ position: 'relative' }}>
+                        <button
+                          type="button"
+                          onClick={() => { setIsGreetingModeMenuOpen(!isGreetingModeMenuOpen); setIsLanguageMenuOpen(false); }}
+                          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: 'var(--surface)', color: 'var(--fg)', textAlign: 'left', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                        >
+                          {greetingMode}
+                          <span style={{ fontSize: 10, opacity: 0.5 }}>{isGreetingModeMenuOpen ? "▲" : "▼"}</span>
+                        </button>
+                        {isGreetingModeMenuOpen && (
+                          <div className="hide-scrollbar" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 200, marginTop: 4, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: 'var(--shadow)', padding: 6, backdropFilter: 'blur(10px)' }}>
+                            {["Standard Greeting Message", "Custom Message", "Contextual Greeting"].map((m) => (
+                              <div
+                                key={m}
+                                onClick={() => { setGreetingMode(m); setIsGreetingModeMenuOpen(false); }}
+                                style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, background: greetingMode === m ? 'var(--surface-2)' : 'transparent', color: 'var(--fg)' }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-2)'}
+                                onMouseLeave={(e) => { if (greetingMode !== m) e.currentTarget.style.background = 'transparent'; }}
+                              >
+                                {m}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <label>Greeting Message</label>
+                      <textarea
+                        value={greetingMessage}
+                        onChange={(e) => setGreetingMessage(e.target.value)}
+                      />
+                      <div className="char-count">{greetingMessage.length}/255 characters</div>
+                    </div>
+                  </div>
+
+                  <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
+                    <h3>Voices</h3>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>
+                            {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
+                          </div>
+                          <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
+                            {selectedVoice?.category || "Primary"}
+                          </div>
+                        </div>
+                        <button className="contact-sales" onClick={() => {
+                          setIsVoiceModalOpen(true);
+                          setVoiceLanguageFilter(language);
+                        }}>Select</button>
+                      </div>
+
+                      <div className="panel" style={{ border: "1px solid var(--border)", padding: 12, borderRadius: 8, background: 'var(--surface)' }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <div style={{ fontWeight: 600 }}>Expressive Mode <span style={{ fontSize: 12, marginLeft: 8, opacity: 0.6 }}>New</span></div>
+                        </div>
+                        <p style={{ marginTop: 8, fontSize: 12, lineHeight: 1.4, color: 'var(--muted)' }}>Enhance your agent with emotionally intelligent speech, natural intonation, and expressive audio tags.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <div className="panel large">
+                    <h3>System Prompt</h3>
+                    <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
+                      <p><strong>Rules and Tone</strong></p>
+                      <textarea
+                        className="behaviour-textarea"
+                        value={rulesAndTone}
+                        onChange={(e) => setRulesAndTone(e.target.value)}
+                        style={{ minHeight: 180 }}
+                      />
+                      <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+                    </div>
+
+                    <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}), background: 'var(--surface)' }}>
+                      <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {isKnowledgeBasesLoading ? (
+                          <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading...</div>
+                        ) : (
+                          <>
+                            {selectedKnowledgeBaseIds.length > 0 && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                                {selectedKnowledgeBaseIds.map((selectedId) => {
+                                  const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
+                                  if (!selectedKb) return null;
+                                  return (
+                                    <div key={selectedId} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--surface-2)", fontSize: 12 }}>
+                                      <span>{selectedKb.name}</span>
+                                      <button onClick={() => setSelectedKnowledgeBaseIds(prev => prev.filter(id => id !== selectedId))} style={{ border: "none", background: "transparent", color: "var(--muted-2)", cursor: "pointer", fontSize: 14, padding: 0 }}>x</button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <div className="hide-scrollbar" style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 160, overflowY: "auto" }}>
+                              {knowledgeBases.map((kb) => {
+                                const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
+                                return (
+                                  <button
+                                    key={kb.id}
+                                    onClick={() => setSelectedKnowledgeBaseIds(prev => prev.includes(kb.elevenlabs_kb_id) ? prev : [...prev, kb.elevenlabs_kb_id])}
+                                    style={{
+                                      width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 10,
+                                      border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
+                                      background: isSelected ? "var(--surface-2)" : "var(--bg)",
+                                      fontSize: 14, cursor: "pointer", display: "flex", justifyContent: "space-between"
+                                    }}
+                                  >
+                                    <span>{kb.name}</span>
+                                    <span style={{ fontSize: 12, opacity: 0.6 }}>{isSelected ? "Selected" : "Select"}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="panel" style={{ padding: '16px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                      <h3 style={{ margin: 0, fontSize: 12 }}>LLM</h3>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{selectedLLM}</div>
+                    </div>
+                    <button className="contact-sales" onClick={() => setIsLLMModalOpen(true)}>Change</button>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12 }}>
+                    <button onClick={() => setIsConfigModalOpen(false)} style={{ padding: '10px 24px', borderRadius: 999, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', cursor: 'pointer' }}>Cancel</button>
+                    <button
+                      className="call-Agent"
+                      onClick={async () => {
+                        await handleSaveAgent();
+                        setIsConfigModalOpen(false);
+                      }}
+                      disabled={isCallingAgent}
+                      style={{ width: 'auto', minWidth: 140, height: 44, opacity: isCallingAgent ? 0.5 : 1, cursor: isCallingAgent ? 'not-allowed' : 'pointer' }}
+                    >
+                      {isCallingAgent ? "Saving..." : "Save Agent"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -1,9 +1,14 @@
 # ============================================================
 # models/ticket.py
-# Added: client_wo_no, nature_of_complaint columns
+# CHANGES:
+#   - id is now String (stores ComplaintNo from FM, not UUID)
+#   - Removed: customer_id ForeignKey (Customer table deleted)
+#   - Added: caller_name, caller_phone, caller_email (collected from caller directly)
+#   - Added: complaint_type (auto-filled from NatureOfComplaint RAG match)
+#   - Removed: division (now comes from requestDetails via RAG match)
+#   - Kept: nature_of_complaint, division, building, floor, spot, status, issue_type, priority
 # ============================================================
 
-import uuid
 from sqlalchemy import Column, String, DateTime, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -14,34 +19,36 @@ from database import Base
 class Ticket(Base):
     __tablename__ = "tickets"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # ── FM ComplaintNo is the ticket ID (e.g. "AQM-191539-B3D9") ─────────────
+    id = Column(String, primary_key=True)   # ComplaintNo from FM response
 
-    # Links
-    customer_id = Column(UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False, index=True)
+    # ── Link to conversation ──────────────────────────────────────────────────
     conversation_id = Column(UUID(as_uuid=True), ForeignKey("conversations.id"), nullable=True)
 
-    # Issue Details
-    issue_type = Column(String, nullable=False)     # "HVAC", "Electrical", "Plumbing", "Housekeeping"
-    priority = Column(String, nullable=False)        # "Emergency", "High", "Normal", "Low"
+    # ── Caller details (collected directly from caller, no Customer table) ────
+    caller_name = Column(String, nullable=True)
+    caller_phone = Column(String, nullable=True)
+    caller_email = Column(String, nullable=True)
 
-    # NEW — collected from user during voice call
-    nature_of_complaint = Column(String, nullable=True)     # One-line issue description from user
-    division = Column(String, nullable=True)                # Auto-filled by RAG
-
-    # Location
+    # ── Location (choice-based, from complaintSelect) ─────────────────────────
     building = Column(String, nullable=True)
     floor = Column(String, nullable=True)
     spot = Column(String, nullable=True)
 
-    # Status
-    status = Column(String, default="Open")         # "Open", "In Progress", "Resolved", "Closed"
+    # ── Issue details ─────────────────────────────────────────────────────────
+    nature_of_complaint = Column(String, nullable=True)   # RAG matched ComplaintNatureName
+    issue_type = Column(String, nullable=True)            # DivisionName from RAG match
+    complaint_type = Column(String, nullable=True)        # CCMComplaintTypeName from RAG match
+    division = Column(String, nullable=True)              # DivisionCode from RAG match
+    priority = Column(String, nullable=True)              # PriorityName from RAG match
 
-    # Timestamps
+    # ── Status ────────────────────────────────────────────────────────────────
+    status = Column(String, default="Open")
+
+    # ── Timestamps ────────────────────────────────────────────────────────────
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
 
-    # Relationships
-    customer = relationship("Customer", back_populates="tickets")
+    # ── Relationships ─────────────────────────────────────────────────────────
     conversation = relationship("Conversation", back_populates="ticket")
-    assignment = relationship("TechnicianAssignment", back_populates="ticket", uselist=False)
-    notifications = relationship("Notification", back_populates="ticket", cascade="all, delete")
+    

@@ -1,57 +1,55 @@
 # ============================================================
 # schemas/webhook.py
-# Added: client_wo_no, nature_of_complaint to CreateTicketRequest
+# CHANGES:
+#   - REMOVED: GetCustomerRequest, GetCustomerResponse (Customer table deleted)
+#   - UPDATED: CreateTicketRequest — caller details direct, no customer_id
+#   - UPDATED: CreateTicketResponse — returns ComplaintNo from FM
+#   - UPDATED: GetTicketStatusRequest — uses ticket_id (ComplaintNo) not phone
+#   - ADDED: RequestDetailsResponse for /askmeapi/requestDetails data
 # ============================================================
 
 from pydantic import BaseModel
-from typing import Optional
-
-
-# ─── get_customer_by_phone ────────────────────────────────────────────────────
-
-class GetCustomerRequest(BaseModel):
-    phone: str
-    name: Optional[str] = None
-
-
-class GetCustomerResponse(BaseModel):
-    exists: bool
-    customer_id: Optional[str] = None
-    name: Optional[str] = None
-    building: Optional[str] = None
-    floor: Optional[str] = None
-    spot: Optional[str] = None
-    message: str
+from typing import Optional, List
 
 
 # ─── create_ticket ────────────────────────────────────────────────────────────
 
 class CreateTicketRequest(BaseModel):
-    customer_phone: str
-    customer_name: Optional[str] = None
-    customer_email: Optional[str] = None
+    # User identity — auto-filled from dynamic variable {{user_id}}
+    user_id: Optional[str] = None
+
+    # Caller details — collected directly from caller during voice call
+    caller_name: Optional[str] = None
+    caller_phone: Optional[str] = None
+    caller_email: Optional[str] = None
+    preferred_date: Optional[str] = None
+    # Conversation link
     conversation_id: Optional[str] = None
-    issue_type: str
-    priority: str
+
+    # Location — choice-based from complaintSelect
     building: str
     floor: str
     spot: str
 
-    # NEW — collected from user during voice call
-    nature_of_complaint: Optional[str] = None   # One-line issue description from user
-    division: Optional[str] = None              # Auto-filled by RAG
+    # Issue details — RAG matched from requestDetails
+    nature_of_complaint: Optional[str] = None     # RAG matched ComplaintNatureName
+    issue_type: Optional[str] = None              # DivisionName from RAG match
+    complaint_type: Optional[str] = None          # CCMComplaintTypeName from RAG match
+    division: Optional[str] = None                # DivisionCode from RAG match
+    priority: Optional[str] = None                # PriorityName from RAG match
+
 
 class CreateTicketResponse(BaseModel):
     success: bool
-    ticket_id: Optional[str] = None
+    complaint_no: Optional[str] = None            # ComplaintNo from FM response (ticket ID)
     sla_message: str
     message: str
 
 
-# ─── get_ticket_status ───────────────────────────────────────────────────────
+# ─── get_ticket_status — now uses ticket_id (ComplaintNo) not phone ──────────
 
 class GetTicketStatusRequest(BaseModel):
-    customer_phone: str
+    ticket_id: str                                 # ComplaintNo e.g. "AQM-191539-B3D9"
 
 
 class GetTicketStatusResponse(BaseModel):
@@ -84,8 +82,37 @@ class ChatToolResponse(BaseModel):
     success: bool
     response: str
 
+
+# ─── get_locations — request schema ──────────────────────────────────────────
+
 class GetLocationsRequest(BaseModel):
     sub_user_id: str
     fm_url: str
     fm_auth_token: str
     fm_userid_header: str
+
+
+# ─── requestDetails response structures ──────────────────────────────────────
+
+class ComplaintTypeItem(BaseModel):
+    id: int
+    code: str
+    name: str
+
+
+class NatureOfComplaintItem(BaseModel):
+    id: int
+    code: str
+    name: str
+    division_id: int
+    division_code: str
+    division_name: str
+    priority_id: Optional[int] = None
+    priority_name: Optional[str] = None
+    complaint_type_id: int
+    complaint_type_name: str
+
+
+class RequestDetailsResponse(BaseModel):
+    complaint_types: List[ComplaintTypeItem]
+    natures_of_complaint: List[NatureOfComplaintItem]

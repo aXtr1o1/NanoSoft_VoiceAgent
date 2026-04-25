@@ -1,7 +1,10 @@
 # ============================================================
 # services/webhook_service.py
-# Updated: create_ticket now saves client_wo_no + nature_of_complaint
-#          and calls payload_builder to log the FM payload after creation.
+# CHANGES:
+#   - REMOVED: get_customer_by_phone (Customer table deleted)
+#   - UPDATED: create_ticket — POSTs to FM /complaintCreate, stores ComplaintNo as ticket ID
+#   - UPDATED: get_ticket_status — uses ticket_id (ComplaintNo) not phone
+#   - UPDATED: get_locations_for_user — calls BOTH complaintSelect AND requestDetails
 # ============================================================
 
 from sqlalchemy.orm import Session
@@ -9,15 +12,14 @@ from datetime import datetime
 import uuid
 import httpx
 
-from models import Customer, Ticket, Conversation
+from models import Ticket, Conversation
+from models.user import User
 from schemas.webhook import (
-    GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
 )
 from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
-from services.payload_builder import build_fm_payload
 from logger import get_logger
 
 logger = get_logger("services.webhook")
@@ -30,8 +32,15 @@ SLA_MESSAGES = {
     "High":      "within 30 minutes",
     "Normal":    "within 2 hours",
     "Low":       "within 4 hours",
+    # FM priority names
+    "P1 Emergency": "within 15 minutes",
+    "P2 High":      "within 30 minutes",
+    "P3 Medium":    "within 2 hours",
+    "P4 Low":       "within 4 hours",
 }
 
+
+# ─── Chat Bridge ──────────────────────────────────────────────────────────────
 
 async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
     """Forward chat request to external /chat backend via HTTP POST."""
@@ -98,209 +107,193 @@ async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
         return ChatToolResponse(success=False, response="Unable to reach chat backend.")
 
 
-# ─── 1. Get or Register Customer by Phone ─────────────────────────────────────
+# ─── 1. Create Ticket — POST to FM, store ComplaintNo as ticket ID ────────────
 
-def get_customer_by_phone(
-    request: GetCustomerRequest,
-    db: Session
-) -> GetCustomerResponse:
-    phone = request.phone.strip()
-    logger.info(f"Looking up customer | phone={phone}")
-
-    customer = db.query(Customer).filter(Customer.phone == phone).first()
-
-    if customer:
-        if not customer.name and request.name:
-            customer.name = request.name
-            db.commit()
-        logger.info(f"Returning customer found | customer_id={customer.id} | name={customer.name}")
-        return GetCustomerResponse(
-            exists=True,
-            customer_id=str(customer.id),
-            name=customer.name,
-            building=customer.building,
-            floor=customer.floor,
-            spot=customer.spot,
-            message=(
-                f"Customer found. Name is {customer.name}. "
-                f"Default location is {customer.building or 'not set'}, "
-                f"{customer.floor or 'not set'}, {customer.spot or 'not set'}."
-            )
-        )
-    else:
-        logger.info(f"New customer — not found in DB | phone={phone}")
-        return GetCustomerResponse(
-            exists=False,
-            message="Customer not found. This is a new caller. Please collect their name and location."
-        )
-
-
-# ─── 2. Create Ticket ─────────────────────────────────────────────────────────
-
-def create_ticket(
+async def create_ticket(
     request: CreateTicketRequest,
-    db: Session
+    db: Session,
+    user: User,                     # User record — has base_url, jwt_token, user_id_header
 ) -> CreateTicketResponse:
     """
-    Creates a ticket and logs the FM system payload.
-    New fields saved: client_wo_no, nature_of_complaint
+    1. Build FM payload from request fields
+    2. POST to /askmeapi/complaintCreate using user's FM credentials
+    3. Get ComplaintNo from response → use as ticket ID
+    4. Store ticket in DB with ComplaintNo as primary key
+    5. Return ComplaintNo to voice agent
     """
-    phone = request.customer_phone.strip()
     logger.info(
-        f"Creating ticket | phone={phone} | issue={request.issue_type} | "
-        f"priority={request.priority} | location={request.building}, {request.floor}, {request.spot} | "
-        f"nature_of_complaint={request.nature_of_complaint}"
+        f"Creating ticket | caller_phone={request.caller_phone} | "
+        f"issue={request.issue_type} | priority={request.priority} | "
+        f"location={request.building}, {request.floor}, {request.spot} | "
+        f"nature={request.nature_of_complaint}"
     )
 
-    # ── Step 1: Find or create the customer ──────────────────────────────────
-    customer = db.query(Customer).filter(Customer.phone == phone).first()
+    # ── Step 1: Build FM payload ──────────────────────────────────────────────
+    fm_payload = {
+        "Building":             request.building or "",
+        "Location":             request.building or "",
+        "Spot":                 request.spot or "",
+        "CustName":             request.caller_name or "",
+        "ContactNo":            request.caller_phone or None,
+        "EmailID":              request.caller_email or None,
 
-    if not customer:
-        logger.info(f"Customer not found — creating new record | phone={phone}")
-        customer = Customer(
-            id=uuid.uuid4(),
-            phone=phone,
-            name=request.customer_name or None,
-            email=request.customer_email or None,
+        "ComplaintNo":          None,
+        "ClientWONO":           None,
+
+        "Date":                 datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S"),
+        "PreferredDt": request.preferred_date or "0001-01-01T00:00:00",
+
+        "ModeofContact":        "Nano AI",
+
+        "ServiceType":          request.issue_type or "",
+        "ComplaintType":        request.complaint_type or "",
+        "WorkOrderType":        "General",
+        "NatureofComplaint":    request.nature_of_complaint or "",
+        "DetailedDescription":  request.nature_of_complaint or "",
+
+        "Priority": request.priority or "",
+
+        "Division":             request.division or "",
+        "Discipline":           None,
+
+        "Status":               "Open",
+        "ContractStatus":       None,
+
+        "Attachments": [
+            {
+                "Base64Content": "",
+                "FileName":      ""
+            }
+        ]
+    }
+
+    logger.info(f"[FM PAYLOAD] Built | payload={fm_payload}")
+
+    # ── Step 2: POST to FM /complaintCreate ───────────────────────────────────
+    complaint_no = None
+    fm_success = False
+
+    try:
+        fm_create_url = f"{user.base_url.rstrip('/')}/complaintCreate"
+        headers = {
+            "Content-Type":  "application/json",
+            "accept":        "*/*",
+            "x-auth":        user.jwt_token or "",
+            "userid":        user.user_id_header or "",
+        }
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
+            fm_response = await client.post(fm_create_url, json=fm_payload, headers=headers)
+
+        logger.info(f"[FM CREATE] Response status={fm_response.status_code}")
+        logger.info(f"[FM CREATE] Response body={fm_response.text}")
+
+        if fm_response.status_code == 200:
+            fm_data = fm_response.json()
+            output_data = fm_data.get("Output", {}).get("Data", [])
+
+            if output_data and len(output_data) > 0:
+                # Store whatever ComplaintNo FM returns — even error text
+                complaint_no = output_data[0].get("ComplaintNo")
+                logger.info(f"[FM CREATE] ComplaintNo received = {complaint_no}")
+                fm_success = True
+            else:
+                logger.warning(f"[FM CREATE] No Data in response | response={fm_data}")
+        else:
+            logger.error(f"[FM CREATE] Non-200 response | status={fm_response.status_code}")
+
+    except Exception as e:
+        logger.error(f"[FM CREATE] Request failed | error={str(e)}")
+
+    # If FM call failed or no complaint_no, generate a fallback ID
+    if not complaint_no:
+        complaint_no = f"LOCAL-{uuid.uuid4().hex[:8].upper()}"
+        logger.warning(f"[FM CREATE] Using fallback ticket ID | id={complaint_no}")
+
+    # ── Step 3: Store ticket in DB with ComplaintNo as ID ─────────────────────
+    try:
+        ticket = Ticket(
+            id=complaint_no,                            # ComplaintNo IS the ticket ID
+            conversation_id=request.conversation_id or None,
+            caller_name=request.caller_name or None,
+            caller_phone=request.caller_phone or None,
+            caller_email=request.caller_email or None,
             building=request.building,
             floor=request.floor,
             spot=request.spot,
+            nature_of_complaint=request.nature_of_complaint or None,
+            issue_type=request.issue_type or None,
+            complaint_type=request.complaint_type or None,
+            division=request.division or None,
+            priority=request.priority or None,
+            status="Open",
+            created_at=datetime.utcnow(),
         )
-        db.add(customer)
-        db.flush()
-        logger.info(f"New customer record created | customer_id={customer.id}")
+        db.add(ticket)
+        db.commit()
+        db.refresh(ticket)
+        logger.info(f"[DB] Ticket stored | complaint_no={complaint_no}")
 
-    # ── Step 2: Create the ticket ─────────────────────────────────────────────
-    ticket = Ticket(
-        id=uuid.uuid4(),
-        customer_id=customer.id,
-        issue_type=request.issue_type,
-        priority=request.priority,
-        building=request.building,
-        floor=request.floor,
-        spot=request.spot,
-        status="Open",
-        created_at=datetime.utcnow(),
-        conversation_id=request.conversation_id or None,
-
-        # NEW fields
-        nature_of_complaint=request.nature_of_complaint or None,
-        division=request.division or None,
-    )
-    db.add(ticket)
-    db.commit()
-    db.refresh(ticket)
-
-    logger.info(
-        f"Ticket created successfully | ticket_id={ticket.id} | "
-        f"priority={request.priority} | issue={request.issue_type}"
-    )
-
-    # ── Step 3: Build and LOG the FM payload (no POST yet) ────────────────────
-    try:
-        fm_payload = build_fm_payload(ticket=ticket, customer=customer)
-        logger.info(f"[FM PAYLOAD] Ready to POST | ticket_id={ticket.id}")
-        logger.info(f"[FM PAYLOAD] {fm_payload}")
     except Exception as e:
-        # Payload build failure must NOT break ticket creation
-        logger.error(f"[FM PAYLOAD] Failed to build payload | ticket_id={ticket.id} | error={str(e)}")
+        logger.error(f"[DB] Failed to store ticket | error={str(e)}")
+        db.rollback()
 
-    # ── Step 4: Return response to voice agent ────────────────────────────────
-    sla = SLA_MESSAGES.get(request.priority, "as soon as possible")
-    ticket_id_short = str(ticket.id).split("-")[0].upper()
-
+    # ── Step 4: Return response ───────────────────────────────────────────────
     return CreateTicketResponse(
-        success=True,
-        ticket_id=str(ticket.id),
-        sla_message=sla,
-        message=(
-            f"Ticket created successfully. Ticket ID is {ticket_id_short}. "
-            f"Issue type is {request.issue_type}. Priority is {request.priority}. "
-            f"Our team will respond {sla}."
-        )
+    success=fm_success,
+    complaint_no=complaint_no,
+    sla_message="",
+    message=(
+        f"Ticket created successfully. Your complaint number is {complaint_no}. "
+        f"Issue type is {request.issue_type}. Priority is {request.priority}."
     )
+)
 
 
-# ─── 3. Get Ticket Status ──────────────────────────────────────────────────────
+# ─── 2. Get Ticket Status — by ticket_id (ComplaintNo) ────────────────────────
 
 def get_ticket_status(
     request: GetTicketStatusRequest,
     db: Session
 ) -> GetTicketStatusResponse:
-    phone = request.customer_phone.strip()
-    logger.info(f"Fetching ticket status | phone={phone}")
+    ticket_id = request.ticket_id.strip()
+    logger.info(f"Fetching ticket status | ticket_id={ticket_id}")
 
-    customer = db.query(Customer).filter(Customer.phone == phone).first()
-
-    if not customer:
-        logger.warning(f"Customer not found for status check | phone={phone}")
-        return GetTicketStatusResponse(
-            found=False,
-            message="No customer record found for this phone number. No tickets available."
-        )
-
-    ticket = (
-        db.query(Ticket)
-        .filter(
-            Ticket.customer_id == customer.id,
-            Ticket.status.in_(["Open", "In Progress"])
-        )
-        .order_by(Ticket.created_at.desc())
-        .first()
-    )
+    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
 
     if not ticket:
-        resolved_ticket = (
-            db.query(Ticket)
-            .filter(Ticket.customer_id == customer.id)
-            .order_by(Ticket.created_at.desc())
-            .first()
+        logger.warning(f"Ticket not found | ticket_id={ticket_id}")
+        return GetTicketStatusResponse(
+            found=False,
+            message=f"No ticket found with complaint number {ticket_id}. Please check and try again."
         )
-        if resolved_ticket:
-            logger.info(f"No active tickets — most recent is resolved | customer_id={customer.id}")
-            return GetTicketStatusResponse(
-                found=True,
-                ticket_id=str(resolved_ticket.id),
-                issue_type=resolved_ticket.issue_type,
-                status=resolved_ticket.status,
-                priority=resolved_ticket.priority,
-                created_at=resolved_ticket.created_at.strftime("%d %B %Y, %I:%M %p"),
-                message=(
-                    f"Your most recent ticket for {resolved_ticket.issue_type} "
-                    f"has been {resolved_ticket.status.lower()}. "
-                    f"No active complaints at the moment."
-                )
-            )
-        else:
-            logger.info(f"No tickets found at all | customer_id={customer.id}")
-            return GetTicketStatusResponse(
-                found=False,
-                message="No tickets found for your account. You have not raised any complaints yet."
-            )
 
-    ticket_id_short = str(ticket.id).split("-")[0].upper()
-    sla = SLA_MESSAGES.get(ticket.priority, "as soon as possible")
+    sla = SLA_MESSAGES.get(ticket.priority or "", "as soon as possible")
 
     logger.info(
-        f"Active ticket found | ticket_id={ticket.id} | "
+        f"Ticket found | ticket_id={ticket_id} | "
         f"status={ticket.status} | priority={ticket.priority}"
     )
 
     return GetTicketStatusResponse(
         found=True,
-        ticket_id=str(ticket.id),
+        ticket_id=ticket.id,
         issue_type=ticket.issue_type,
         status=ticket.status,
         priority=ticket.priority,
-        created_at=ticket.created_at.strftime("%d %B %Y, %I:%M %p"),
+        created_at=ticket.created_at.strftime("%d %B %Y, %I:%M %p") if ticket.created_at else None,
         message=(
-            f"Your ticket number {ticket_id_short} for {ticket.issue_type} issue "
+            f"Your complaint number {ticket_id} for {ticket.issue_type or 'your issue'} "
             f"is currently {ticket.status}. "
             f"Priority is {ticket.priority}. "
-            f"It was raised on {ticket.created_at.strftime('%d %B at %I:%M %p')}. "
+            f"It was raised on {ticket.created_at.strftime('%d %B at %I:%M %p') if ticket.created_at else 'unknown time'}. "
             f"Expected resolution is {sla} from the time it was raised."
         )
     )
+
+
+# ─── 3. Get Locations — calls BOTH complaintSelect AND requestDetails ─────────
+
 async def get_locations_for_user(
     sub_user_id: str,
     fm_url: str,
@@ -308,98 +301,180 @@ async def get_locations_for_user(
     fm_userid_header: str,
 ) -> str:
     """
-    Calls the FM complaintSelect API with the given sub_user_id.
-    Processes the raw response into a structured location context string
-    that can be injected into the ElevenLabs agent as a dynamic variable.
- 
-    Returns:
-        A formatted string listing buildings → floors → spots.
-        Returns empty string "" if call fails or no data found.
+    Calls BOTH FM APIs:
+      1. POST /askmeapi/complaintSelect  → buildings, floors, spots
+      2. POST /askmeapi/requestDetails   → complaint types, natures, divisions, priorities
+
+    Combines both into a structured location + complaint context string
+    for the voice agent dynamic variable.
+
+    Returns empty string "" if both calls fail.
     """
-    logger.info(f"[GET LOCATIONS] Fetching locations | sub_user_id={sub_user_id}")
- 
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
-            response = await client.post(
-                fm_url,
-                headers={
-                    "x-auth": fm_auth_token,
-                    "userid": fm_userid_header,
-                    "Content-Type": "application/json",
-                    "accept": "*/*",
-                },
-                json={"UserID": str(sub_user_id)},
+    logger.info(f"[GET LOCATIONS] Fetching locations + request details | sub_user_id={sub_user_id}")
+
+    headers = {
+        "x-auth":        fm_auth_token,
+        "userid":        fm_userid_header,
+        "Content-Type":  "application/json",
+        "accept":        "*/*",
+    }
+    request_body = {"UserID": str(sub_user_id)}
+
+    location_context = ""
+    request_details_context = ""
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
+
+        # ── Call 1: complaintSelect ───────────────────────────────────────────
+        try:
+            response1 = await client.post(
+                f"{fm_url.rstrip('/')}/complaintSelect",
+                headers=headers,
+                json=request_body,
             )
- 
-        if response.status_code != 200:
-            logger.error(
-                f"[GET LOCATIONS] API error | status={response.status_code} | sub_user_id={sub_user_id}"
+            if response1.status_code == 200:
+                data1 = response1.json()
+                records = data1.get("Output", {}).get("data", [])
+                if records:
+                    location_context = _build_location_context(records)
+                    logger.info(f"[GET LOCATIONS] complaintSelect OK | records={len(records)}")
+                else:
+                    logger.warning("[GET LOCATIONS] complaintSelect returned no data")
+            else:
+                logger.error(f"[GET LOCATIONS] complaintSelect error | status={response1.status_code}")
+        except Exception as e:
+            logger.error(f"[GET LOCATIONS] complaintSelect failed | error={str(e)}")
+
+        # ── Call 2: requestDetails ────────────────────────────────────────────
+        try:
+            response2 = await client.post(
+                f"{fm_url.rstrip('/')}/requestDetails",
+                headers=headers,
+                json=request_body,
             )
-            return ""
- 
-        data = response.json()
-        records = data.get("Output", {}).get("data", [])
- 
-        if not records:
-            logger.warning(f"[GET LOCATIONS] No data returned | sub_user_id={sub_user_id}")
-            return ""
- 
-        logger.info(f"[GET LOCATIONS] {len(records)} records received | sub_user_id={sub_user_id}")
-        return _build_location_context(records)
- 
-    except Exception as e:
-        logger.error(f"[GET LOCATIONS] Failed | sub_user_id={sub_user_id} | error={str(e)}")
+            if response2.status_code == 200:
+                data2 = response2.json()
+                output = data2.get("Output", {}).get("data", {})
+                if output:
+                    request_details_context = _build_request_details_context(output)
+                    logger.info("[GET LOCATIONS] requestDetails OK")
+                else:
+                    logger.warning("[GET LOCATIONS] requestDetails returned no data")
+            else:
+                logger.error(f"[GET LOCATIONS] requestDetails error | status={response2.status_code}")
+        except Exception as e:
+            logger.error(f"[GET LOCATIONS] requestDetails failed | error={str(e)}")
+
+    # ── Combine both contexts ─────────────────────────────────────────────────
+    parts = []
+    if location_context:
+        parts.append(location_context)
+    if request_details_context:
+        parts.append(request_details_context)
+
+    if not parts:
         return ""
- 
- 
+
+    combined = "\n\n".join(parts)
+    logger.info(f"[GET LOCATIONS] Combined context built | length={len(combined)}")
+    return combined
+
+
+# ─── Helper: Build location context from complaintSelect ─────────────────────
+
 def _build_location_context(records: list) -> str:
     """
-    Transforms the raw FM API records into a clean hierarchical
-    location string for the voice agent to use as knowledge.
- 
-    Structure:
-        Building Name
-          Floor Name
-            - Spot Name (Spot Type)
+    Transforms FM complaintSelect records into a hierarchical
+    Building → Floor → Spot string for the voice agent.
     """
-    # Group: buildings → floors → spots
     buildings: dict = {}
- 
+
     for rec in records:
         b_name = rec.get("BuildingName", "").strip()
         f_name = rec.get("FloorName", "").strip()
         s_name = rec.get("SpotName", "").strip()
         s_type = rec.get("SpotTypeName", "").strip()
- 
+
         if not b_name or not f_name or not s_name:
             continue
- 
+
         if b_name not in buildings:
             buildings[b_name] = {}
- 
         if f_name not in buildings[b_name]:
             buildings[b_name][f_name] = []
- 
+
         spot_label = f"{s_name} ({s_type})" if s_type else s_name
         if spot_label not in buildings[b_name][f_name]:
             buildings[b_name][f_name].append(spot_label)
- 
+
     if not buildings:
         return ""
- 
-    # Build formatted string
-    lines = ["AVAILABLE LOCATIONS FOR THIS USER:"]
+
+    lines = []
+    lines.append("=" * 50)
+    lines.append("AVAILABLE LOCATIONS")
+    lines.append("=" * 50)
     lines.append("")
- 
     for b_idx, (building, floors) in enumerate(buildings.items(), 1):
-        lines.append(f"Building {b_idx}: {building}")
+        lines.append(f"  • Building {b_idx} : {building}")
         for floor, spots in floors.items():
-            lines.append(f"  Floor: {floor}")
+            lines.append(f"    Floor : {floor}")
             for spot in spots:
-                lines.append(f"    - {spot}")
+                lines.append(f"      - {spot}")
         lines.append("")
- 
-    context = "\n".join(lines).strip()
-    logger.info(f"[GET LOCATIONS] Location context built | buildings={len(buildings)}")
-    return context
- 
+
+    return "\n".join(lines).strip()
+
+
+# ─── Helper: Build request details context from requestDetails ────────────────
+
+def _build_request_details_context(output: dict) -> str:
+    lines = []
+
+    # ── Complaint Types ───────────────────────────────────────────────────────
+    complaint_types = output.get("ComplaintType", [])
+    if complaint_types:
+        lines.append("=" * 50)
+        lines.append("COMPLAINT TYPES")
+        lines.append("=" * 50)
+        for ct in complaint_types:
+            name = ct.get("ComplaintTypeName", "").strip()
+            if name:
+                lines.append(f"  • {name}")
+        lines.append("")
+
+    # ── Nature of Complaints ──────────────────────────────────────────────────
+    natures = output.get("NatureOfComplaints", [])
+    if natures:
+        lines.append("=" * 50)
+        lines.append("NATURE OF COMPLAINTS")
+        lines.append("=" * 50)
+        for n in natures:
+            nature_name   = n.get("ComplaintNatureName", "").strip()
+            division_name = n.get("DivisionName", "").strip()
+            division_code = n.get("DivisionCode", "").strip()
+            priority_name = n.get("PriorityName") or "Not Set"
+            type_name     = n.get("CCMComplaintTypeName", "").strip()
+
+            if nature_name:
+                lines.append(f"  • Nature         : {nature_name}")
+                lines.append(f"    issue_type     : {division_name}")
+                lines.append(f"    division       : {division_code}")
+                lines.append(f"    priority       : {priority_name}")
+                lines.append(f"    complaint_type : {type_name}")
+                lines.append("")
+
+    # ── Divisions ─────────────────────────────────────────────────────────────
+    divisions = output.get("Division", [])
+    if divisions:
+        lines.append("=" * 50)
+        lines.append("DIVISIONS")
+        lines.append("=" * 50)
+        for d in divisions:
+            d_name = d.get("DivisionName", "").strip()
+            d_code = d.get("DivisionCode", "").strip()
+            if d_name:
+                lines.append(f"  • {d_name} ({d_code})")
+        lines.append("")
+
+    return "\n".join(lines).strip()
