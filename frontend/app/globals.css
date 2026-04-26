@@ -8,6 +8,7 @@
   color-scheme: dark;
 
   --bg: #0a0a0a;
+  --bg-rgb: 10, 10, 10;
   --fg: #ffffff;
 
   --muted: rgba(255, 255, 255, 0.72);
@@ -30,6 +31,7 @@
 html.theme-light {
   color-scheme: light;
   --bg: #ffffff;
+  --bg-rgb: 255, 255, 255;
   --fg: #0a0a0a;
   --muted: rgba(10, 10, 10, 0.65);
   --muted-2: rgba(10, 10, 10, 0.42);
@@ -271,16 +273,15 @@ html.theme-light .NanoSoft-main {
 /* -------------------------------------------------------------------------- */
 
 .panel {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
   box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(12px);
 }
 
 html.theme-light .panel {
-  background: rgba(255, 255, 255, 0.78);
+  background: var(--bg);
 }
 
 .panel.large {
@@ -473,11 +474,11 @@ html.theme-light a:hover {
 }
 
 /* Scrollbar Utils */
-.hide-scrollbar {
+.hide-scrollbar, .no-scrollbar {
   -ms-overflow-style: none !important; /* IE and Edge */
   scrollbar-width: none !important; /* Firefox */
 }
-.hide-scrollbar::-webkit-scrollbar {
+.hide-scrollbar::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar {
   display: none !important; /* Chrome, Safari and Opera */
   width: 0 !important;
   height: 0 !important;
