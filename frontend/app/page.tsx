@@ -1492,17 +1492,6 @@ function DashboardContent() {
             position: 'relative',
             background: 'var(--bg)'
           }}>
-            <button
-              onClick={() => setIsConfigModalOpen(false)}
-              style={{
-                position: 'fixed', top: 32, right: 32,
-                border: '1px solid var(--border)', background: 'var(--surface)',
-                width: 40, height: 40, borderRadius: '50%',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 22, fontWeight: 800, color: 'var(--fg)', zIndex: 160,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-              }}
-            >✕</button>
 
             <div style={{ maxWidth: 1200, margin: '0 auto' }}>
               <h2 style={{ margin: '0 0 40px', fontSize: 32, fontWeight: 750, letterSpacing: '-0.03em' }}>Agent Configuration</h2>
@@ -1670,7 +1659,7 @@ function DashboardContent() {
                                 })}
                               </div>
                             )}
-                            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 160, overflowY: "auto" }}>
+                            <div className="hide-scrollbar" style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 160, overflowY: "auto" }}>
                               {knowledgeBases.map((kb) => {
                                 const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
                                 return (

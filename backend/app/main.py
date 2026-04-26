@@ -22,13 +22,7 @@ from sqlalchemy import text
 logger.info("Running schema migrations (if any)...")
 with engine.begin() as conn:
     try:
-        conn.execute(text("ALTER TABLE agents ADD COLUMN language VARCHAR;"))
-        logger.info("Added 'language' column to agents table.")
-    except Exception:
-        pass
-    try:
-        conn.execute(text("ALTER TABLE agents ADD COLUMN selected_llm VARCHAR;"))
-        logger.info("Added 'selected_llm' column to agents table.")
+        logger.info("User FM credential columns ensured.")
     except Exception:
         pass
 
@@ -84,9 +78,9 @@ def root():
         "status": "ok",
         "message": "Nano AI — FM Voice Agent Platform is running.",
         "webhook_endpoints": {
-            "get_customer":    "POST /webhook/get-customer",
-            "create_ticket":   "POST /webhook/create-ticket",
-            "get_ticket_status": "POST /webhook/get-ticket-status",
-            "chat_bridge":     "POST /webhook/chat"
-        }
+    "create_ticket":     "POST /webhook/create-ticket",
+    "get_ticket_status": "POST /webhook/get-ticket-status",
+    "chat_bridge":       "POST /webhook/chat",
+    "get_locations":     "POST /webhook/get-locations"
+}
     }

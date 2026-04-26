@@ -378,6 +378,7 @@ function HomeContent() {
     searchParams.get("user_id") ||
     (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
     "";
+  const subUserId = searchParams.get("sub_user_id") || "";
 
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
@@ -614,11 +615,50 @@ function HomeContent() {
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       void attachMicMeter();
 
-      const conversation = await Conversation.startSession({
-        agentId,
-        connectionType: "websocket",
-        userId,
-        dynamicVariables: { user_id: userId || "", client_id: userId || "", client_name: "User", conversation_id: "" },
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
+      // Fetch location context if sub_user_id is present
+          let locationContext = "";
+          if (subUserId) {
+            try {
+              const locRes = await fetch(
+  `${BACKEND_URL}/webhook/get-locations`,
+  {
+    method: "POST",
+    headers: {
+      ...buildClientHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+  sub_user_id: subUserId,
+  fm_url: sessionStorage.getItem("fm_base_url") || process.env.NEXT_PUBLIC_FM_URL || "",
+  fm_auth_token: sessionStorage.getItem("fm_jwt_token") || process.env.NEXT_PUBLIC_FM_AUTH_TOKEN || "",
+  fm_userid_header: sessionStorage.getItem("fm_userid_header") || process.env.NEXT_PUBLIC_FM_USERID_HEADER || "",
+}),
+  }
+);
+              if (locRes.ok) {
+                const locData = await locRes.json();
+                locationContext = locData.location_context || "";
+              }
+            } catch (e) {
+              console.warn("Failed to fetch location context:", e);
+              locationContext = "";
+            }
+          }
+
+          const conversation = await Conversation.startSession({
+            agentId,
+            connectionType: "websocket",
+            userId: userId,
+            dynamicVariables: {
+              user_id: userId || "",
+              client_id: userId || "",
+              client_name: "User",
+              conversation_id: "",
+              location_context: locationContext,
+            },
         onConnect: ({ conversationId: cId }) => {
           conversationIdRef.current = cId;
           setConversationId(cId);
@@ -667,7 +707,7 @@ function HomeContent() {
       setStatus("error");
       setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
-  }, [agentId, API_KEY, userId, downloadAllHistory, attachMicMeter, observeForAgentAudio]);
+  }, [agentId, API_KEY, userId, subUserId,downloadAllHistory, attachMicMeter, observeForAgentAudio]);
 
   const endCall = useCallback(async () => {
     if (conversationRef.current) {

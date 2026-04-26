@@ -296,8 +296,8 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
       return new Array(7).fill(0).map((_, i) => ({ count: 0, label: "" }));
     }
 
-    const filteredConversations = selectedAgentId === "all" 
-      ? conversations 
+    const filteredConversations = selectedAgentId === "all"
+      ? conversations
       : conversations.filter(c => c.agent_id === selectedAgentId || c.elevenlabs_agent_id === selectedAgentId);
 
     if (selectedTimeframe === "Hours") {
@@ -796,11 +796,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                 opacity: 0.8
               }}>
                 {timeframeData.map((d, i) => (
-                  <div key={i} style={{ 
-                    fontSize: 10, 
+                  <div key={i} style={{
+                    fontSize: 10,
                     fontWeight: 800,
-                    color: "var(--fg)", 
-                    transform: "rotate(-30deg)", 
+                    color: "var(--fg)",
+                    transform: "rotate(-30deg)",
                     transformOrigin: "top left",
                     whiteSpace: "nowrap",
                     letterSpacing: "0.02em"
@@ -815,7 +815,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   style={{
                     position: "absolute",
                     left: hoverPos.x,
-                    top: hoverPos.y * 0.8 - 50,
+                    top: normalizedData[hoverIdx] > 70
+                      ? (hoverPos.y * 0.8 + 25) // Show below
+                      : (hoverPos.y * 0.8 - 55), // Show above
                     transform: `translateX(-50%)`,
                     background: "rgba(var(--bg-rgb), 0.9)",
                     backdropFilter: "blur(12px)",
@@ -824,7 +826,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     padding: "8px 12px",
                     boxShadow: "0 10px 30px -10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05)",
                     pointerEvents: "none",
-                    zIndex: 20,
+                    zIndex: 200,
                     display: "flex",
                     flexDirection: "column",
                     alignItems: "center",
@@ -836,14 +838,17 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   </div>
                   <div style={{
                     position: "absolute",
-                    bottom: -4,
+                    bottom: normalizedData[hoverIdx] > 70 ? "auto" : -4,
+                    top: normalizedData[hoverIdx] > 70 ? -4 : "auto",
                     left: "50%",
                     transform: "translateX(-50%) rotate(45deg)",
                     width: 8,
                     height: 8,
                     background: "inherit",
-                    borderRight: "1px solid var(--border-2)",
-                    borderBottom: "1px solid var(--border-2)",
+                    borderRight: normalizedData[hoverIdx] > 70 ? "none" : "1px solid var(--border-2)",
+                    borderBottom: normalizedData[hoverIdx] > 70 ? "none" : "1px solid var(--border-2)",
+                    borderLeft: normalizedData[hoverIdx] > 70 ? "1px solid var(--border-2)" : "none",
+                    borderTop: normalizedData[hoverIdx] > 70 ? "1px solid var(--border-2)" : "none",
                   }} />
                 </div>
               )}
