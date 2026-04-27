@@ -39,7 +39,16 @@ SLA_MESSAGES = {
     "P4 Low":       "within 4 hours",
 }
 
-
+def _safe_datetime(value) -> str:
+    """Return ISO datetime string or fallback if value is not parseable."""
+    if not value:
+        return "0001-01-01T00:00:00"
+    try:
+        from dateutil import parser as dateutil_parser
+        return dateutil_parser.parse(str(value)).strftime("%Y-%m-%dT%H:%M:%S")
+    except Exception:
+        return "0001-01-01T00:00:00"
+    
 # ─── Chat Bridge ──────────────────────────────────────────────────────────────
 
 async def run_chat_bridge(request: ChatToolRequest) -> ChatToolResponse:
@@ -141,7 +150,7 @@ async def create_ticket(
         "ClientWONO":           None,
 
         "Date":                 datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S"),
-        "PreferredDt": request.preferred_date or "0001-01-01T00:00:00",
+        "PreferredDt": _safe_datetime(request.preferred_date),
 
         "ModeofContact":        "Nano AI",
 
@@ -322,8 +331,31 @@ async def get_locations_for_user(
 
     location_context = ""
     request_details_context = ""
+    user_details_context = ""
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
+
+        # ── Call 0: getUserDetails (no auth required) ─────────────────────────
+        try:
+            response0 = await client.post(
+                f"{fm_url.rstrip('/')}/getUserDetails",
+                json={"UserID": str(sub_user_id)},
+                headers={"Content-Type": "application/json", "accept": "*/*"},
+            )
+            if response0.status_code == 200:
+                data0 = response0.json()
+                user_data = data0.get("data", {})
+                u_name  = user_data.get("Username", "").strip()
+                u_email = user_data.get("Email", "").strip()
+                if u_name or u_email:
+                    user_details_context = _build_user_details_context(u_name, u_email)
+                    logger.info(f"[GET LOCATIONS] getUserDetails OK | name={u_name} | email={u_email}")
+                else:
+                    logger.warning("[GET LOCATIONS] getUserDetails returned empty name/email")
+            else:
+                logger.error(f"[GET LOCATIONS] getUserDetails error | status={response0.status_code}")
+        except Exception as e:
+            logger.error(f"[GET LOCATIONS] getUserDetails failed | error={str(e)}")
 
         # ── Call 1: complaintSelect ───────────────────────────────────────────
         try:
@@ -365,8 +397,10 @@ async def get_locations_for_user(
         except Exception as e:
             logger.error(f"[GET LOCATIONS] requestDetails failed | error={str(e)}")
 
-    # ── Combine both contexts ─────────────────────────────────────────────────
+    # ── Combine all contexts ──────────────────────────────────────────────────
     parts = []
+    if user_details_context:
+        parts.append(user_details_context)
     if location_context:
         parts.append(location_context)
     if request_details_context:
@@ -477,4 +511,18 @@ def _build_request_details_context(output: dict) -> str:
                 lines.append(f"  • {d_name} ({d_code})")
         lines.append("")
 
+    return "\n".join(lines).strip()
+
+# ─── Helper: Build user details context from getUserDetails ──────────────────
+
+def _build_user_details_context(name: str, email: str) -> str:
+    lines = []
+    lines.append("=" * 50)
+    lines.append("CALLER DETAILS (PRE-FETCHED)")
+    lines.append("=" * 50)
+    if name:
+        lines.append(f"  • Name  : {name}")
+    if email:
+        lines.append(f"  • Email : {email}")
+    lines.append("")
     return "\n".join(lines).strip()

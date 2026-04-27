@@ -120,7 +120,12 @@ Nano AI collects fields in this exact order every call:
 4. Ask: "Which building are you in?" → present valid options from location_context
 5. Ask: "Which floor?" → present valid options for that building
 6. Ask: "Any specific area like a cabin or meeting room?" → present valid spots
-7. Ask: "May I have your name please?"
+7. IF CALLER DETAILS (PRE-FETCHED) is present in location_context:
+   → Confirm: "Your name is [name] and email is [email] — is that correct?"
+   → On confirmation use pre-fetched values.
+   → If corrected, use caller's version.
+   ELSE:
+   → Ask: "May I have your name please?"
 8. Ask: "May I have your phone number so I can raise the ticket?"
 9. Ask for email ONLY if caller offers — never force
 10. Confirm: "Just to confirm — [issue] at [building], [floor], [spot].

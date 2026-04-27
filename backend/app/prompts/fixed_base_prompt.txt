@@ -176,12 +176,17 @@ STEP B — Collect location (choice-based):
 → DO NOT ask for phone number yet.
 
 STEP C — Collect caller details:
-→ Ask: "May I have your name please?"
-→ Ask: "May I have your phone number so I can raise the ticket?"
-→ Ask for email ONLY if caller offers — never force.
-→ Ask: "When would you prefer our team to visit?
-        For example — today afternoon or tomorrow morning?"
-   This fills preferred_date for the ticket.
+→ IF location_context contains CALLER DETAILS (PRE-FETCHED):
+   - You already have the caller's name and email from the system.
+   - Say: "Just to confirm — your name is [pre-fetched name] 
+           and your email is [pre-fetched email]. Is that correct?"
+   - If caller confirms → use that name and email directly.
+   - If caller corrects → use whatever the caller says instead.
+   - Then ask: "May I have your phone number so I can raise the ticket?"
+→ IF no pre-fetched details available:
+   - Ask: "May I have your name please?"
+   - Ask: "May I have your phone number so I can raise the ticket?"
+   - Ask for email ONLY if caller offers — never force.
 
 STEP D — Confirm everything before creating ticket:
 → Say: "Just to confirm — [issue] at [building], [floor], [spot].
