@@ -20,7 +20,7 @@ from typing import List
 from database import get_db
 from models.agent import Agent
 from models.user import User
-from schemas.agent import AgentCreate, AgentUpdate, AgentResponse
+from schemas.agent import AgentCreate, AgentUpdate, AgentResponse, AgentPublicResponse
 from services.elevenlabs import (
     create_elevenlabs_agent,
     update_elevenlabs_agent,
@@ -106,7 +106,8 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
         voice_id=body.voice_id,
         data_collection_fields=list(agent_config["data_collection_fields"].keys()),
         language=body.language,
-        selected_llm=body.selected_llm
+        selected_llm=body.selected_llm,
+        ui_theme=body.ui_theme
     )
     db.add(agent)
     db.commit()
@@ -131,6 +132,20 @@ def list_agents(user_id: UUID, db: Session = Depends(get_db)):
 
     logger.info(f"Found {len(agents)} agents | user_id={user_id}")
     return agents
+
+
+# ─── 2b. Public agent info (by ElevenLabs agent id) ───────────────────────────
+
+@router.get("/public/{elevenlabs_agent_id}", response_model=AgentPublicResponse)
+def get_public_agent_info(elevenlabs_agent_id: str, db: Session = Depends(get_db)):
+    """
+    Public-safe endpoint used by the shared agent URL page.
+    Returns ONLY name + ui_theme for a given ElevenLabs agent id.
+    """
+    agent = db.query(Agent).filter(Agent.elevenlabs_agent_id == elevenlabs_agent_id).first()
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    return agent
 
 
 # ─── 3. Get Specific Agent ────────────────────────────────────────────────────
@@ -194,6 +209,9 @@ async def update_agent(
 
     if body.data_collection_fields is not None:
         agent.data_collection_fields = body.data_collection_fields
+
+    if body.ui_theme is not None:
+        agent.ui_theme = body.ui_theme
 
     # ── Sync updated agent to ElevenLabs ─────────────────────────────────────
     # system_prompt column always holds the admin_custom_prompt.

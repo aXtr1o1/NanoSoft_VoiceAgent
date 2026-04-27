@@ -40,6 +40,32 @@ interface SaveLogResult {
   dataFile?: string;
 }
 
+function hexToRgb01(hex: string): [number, number, number] {
+  const h = (hex || "").trim().replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.05, 0.92, 1.0];
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  return [r, g, b];
+}
+
+function normalizePalette(input: unknown, fallback: [string, string, string]): [string, string, string] {
+  if (Array.isArray(input)) {
+    const a = String(input[0] ?? "").trim();
+    const b = String(input[1] ?? "").trim();
+    const c = String(input[2] ?? "").trim();
+    const ok = (s: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(s);
+    const out: [string, string, string] = [
+      ok(a) ? a : fallback[0],
+      ok(b) ? b : fallback[1],
+      ok(c) ? c : fallback[2],
+    ];
+    return out;
+  }
+  return fallback;
+}
+
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60).toString().padStart(2, "0");
   const s = (seconds % 60).toString().padStart(2, "0");
@@ -63,6 +89,12 @@ const AURA_FRAG = `
   uniform float uIntensity;
   uniform float uMorph;
   uniform float uTalker;   // 0.0 = agent, 1.0 = user
+  uniform vec3  uAgent0;
+  uniform vec3  uAgent1;
+  uniform vec3  uAgent2;
+  uniform vec3  uUser0;
+  uniform vec3  uUser1;
+  uniform vec3  uUser2;
 
   #define TAU 6.28318530718
 
@@ -86,28 +118,29 @@ const AURA_FRAG = `
 
   vec3 ringColour(float angle, float t, float phase) {
     float h = fract((angle / TAU) + t * 0.018 + phase);
-    // Agent palette (cool)
-    vec3 cyan    = vec3(0.05, 0.92, 1.00);
-    vec3 violet  = vec3(0.60, 0.20, 1.00);
-    vec3 magenta = vec3(1.00, 0.10, 0.70);
-    // User palette (warm)
-    vec3 gold    = vec3(1.00, 0.78, 0.18);
-    vec3 ember   = vec3(1.00, 0.34, 0.26);
-    vec3 rose    = vec3(1.00, 0.16, 0.58);
     vec3 white   = vec3(0.85, 0.75, 1.00);
 
-    vec3 agentC = cyan;
-    agentC = mix(agentC, violet,  smoothstep(0.20, 0.50, h));
-    agentC = mix(agentC, magenta, smoothstep(0.50, 0.75, h));
-    agentC = mix(agentC, cyan,    smoothstep(0.75, 1.00, h));
+    // Multi-stop palettes (agent + user).
+    vec3 agentA = uAgent0;
+    vec3 agentB = uAgent1;
+    vec3 agentC = uAgent2;
 
-    vec3 userC = gold;
-    userC = mix(userC, ember, smoothstep(0.20, 0.55, h));
-    userC = mix(userC, rose,  smoothstep(0.55, 0.82, h));
-    userC = mix(userC, gold,  smoothstep(0.82, 1.00, h));
+    vec3 userA = uUser0;
+    vec3 userB = uUser1;
+    vec3 userC = uUser2;
+
+    vec3 aCol = agentA;
+    aCol = mix(aCol, agentB, smoothstep(0.20, 0.55, h));
+    aCol = mix(aCol, agentC, smoothstep(0.55, 0.82, h));
+    aCol = mix(aCol, agentA, smoothstep(0.82, 1.00, h));
+
+    vec3 uCol = userA;
+    uCol = mix(uCol, userB, smoothstep(0.20, 0.55, h));
+    uCol = mix(uCol, userC, smoothstep(0.55, 0.82, h));
+    uCol = mix(uCol, userA, smoothstep(0.82, 1.00, h));
 
     float talk = clamp(uTalker, 0.0, 1.0);
-    vec3 c = mix(agentC, userC, talk);
+    vec3 c = mix(aCol, uCol, talk);
     float bright = pow(sin(angle * 2.0 + t * 0.25 + phase * TAU) * 0.5 + 0.5, 3.0);
     c = mix(c, white, bright * 0.35 * uIntensity);
     return c;
@@ -161,10 +194,14 @@ function AuraVisualizer({
   status,
   userAudioLevel,
   agentAudioLevel,
+  agentPaletteRgb,
+  userPaletteRgb,
 }: {
   status: CallStatus;
   userAudioLevel: number;
   agentAudioLevel: number;
+  agentPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
+  userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef    = useRef<number>(0);
@@ -185,6 +222,11 @@ function AuraVisualizer({
   const liveMorph       = useRef(0.35);
   const liveSpeed       = useRef(0.18);
   const liveTalker      = useRef(0.0);
+  const agentPalRef     = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(agentPaletteRgb);
+  const userPalRef      = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(userPaletteRgb);
+
+  useEffect(() => { agentPalRef.current = agentPaletteRgb; }, [agentPaletteRgb]);
+  useEffect(() => { userPalRef.current = userPaletteRgb; }, [userPaletteRgb]);
 
   // Audio-reactive: expansion + spin comes from real amplitude (no sudden "mode jump").
   const audio = isAgentSpeaking ? agentAudioLevel : isUserSpeaking ? userAudioLevel : 0;
@@ -247,6 +289,12 @@ function AuraVisualizer({
       gl.uniform1f(u("uIntensity"),  liveIntensity.current);
       gl.uniform1f(u("uMorph"),      liveMorph.current);
       gl.uniform1f(u("uTalker"),     liveTalker.current);
+      gl.uniform3f(u("uAgent0"), agentPalRef.current[0][0], agentPalRef.current[0][1], agentPalRef.current[0][2]);
+      gl.uniform3f(u("uAgent1"), agentPalRef.current[1][0], agentPalRef.current[1][1], agentPalRef.current[1][2]);
+      gl.uniform3f(u("uAgent2"), agentPalRef.current[2][0], agentPalRef.current[2][1], agentPalRef.current[2][2]);
+      gl.uniform3f(u("uUser0"),  userPalRef.current[0][0],  userPalRef.current[0][1],  userPalRef.current[0][2]);
+      gl.uniform3f(u("uUser1"),  userPalRef.current[1][0],  userPalRef.current[1][1],  userPalRef.current[1][2]);
+      gl.uniform3f(u("uUser2"),  userPalRef.current[2][0],  userPalRef.current[2][1],  userPalRef.current[2][2]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       rafRef.current = requestAnimationFrame(render);
     }
@@ -265,12 +313,16 @@ function GlowRing({
   disabled,
   userAudioLevel,
   agentAudioLevel,
+  agentPaletteRgb,
+  userPaletteRgb,
 }: {
   status: CallStatus;
   onClick: () => void;
   disabled?: boolean;
   userAudioLevel: number;
   agentAudioLevel: number;
+  agentPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
+  userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
   const isActive        = ["active","agent_speaking","user_speaking"].includes(status);
   const isAgentSpeaking = status === "agent_speaking";
@@ -311,7 +363,13 @@ function GlowRing({
         whileHover={{ scale: disabled ? 1 : 1.04 }}
         whileTap={{ scale: disabled ? 1 : 0.96 }}
       >
-        <AuraVisualizer status={status} userAudioLevel={userAudioLevel} agentAudioLevel={agentAudioLevel} />
+        <AuraVisualizer
+          status={status}
+          userAudioLevel={userAudioLevel}
+          agentAudioLevel={agentAudioLevel}
+          agentPaletteRgb={agentPaletteRgb}
+          userPaletteRgb={userPaletteRgb}
+        />
         <div style={{
           position: "absolute", top: "50%", left: "50%",
           transform: "translate(-50%,-50%)",
@@ -383,6 +441,7 @@ function HomeContent() {
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
+  const [uiTheme, setUiTheme] = useState<any>(null);
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
   const [duration, setDuration] = useState(0);
@@ -534,17 +593,19 @@ function HomeContent() {
 
     (async () => {
       let dbAgentName = "";
+      let dbUiTheme: any = null;
       let remoteAgentName = "";
       let remoteDescription = "";
       const rememberedName = typeof window !== "undefined" ? localStorage.getItem("ns_last_agent_name") || "" : "";
 
-      if (userId) {
+      // Prefer a public-safe backend endpoint so shared URLs work without user_id.
+      if (BACKEND_URL) {
         try {
-          const agentsRes = await fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, { headers: buildClientHeaders() });
-          if (agentsRes.ok) {
-            const agents = (await agentsRes.json()) as BackendAgent[];
-            const matched = Array.isArray(agents) ? agents.find((a) => a?.elevenlabs_agent_id === agentId) : null;
-            dbAgentName = matched?.name || "";
+          const pubRes = await fetch(`${BACKEND_URL}/agents/public/${encodeURIComponent(agentId)}`);
+          if (pubRes.ok) {
+            const pub = await pubRes.json() as { name?: string; ui_theme?: any };
+            dbAgentName = pub?.name || "";
+            dbUiTheme = pub?.ui_theme ?? null;
           }
         } catch {}
       }
@@ -564,11 +625,33 @@ function HomeContent() {
 
       if (!mounted) return;
       setAgentInfo({ name: dbAgentName || remoteAgentName || rememberedName || "VOICE AGENT", description: remoteDescription });
+      setUiTheme(dbUiTheme);
       setAgentLoading(false);
     })();
 
     return () => { mounted = false; };
   }, [agentId, API_KEY, BACKEND_URL, userId, buildClientHeaders]);
+
+  const themeUseDefault = uiTheme?.use_default !== false;
+  const bg = !themeUseDefault && uiTheme?.background?.type === "linear-gradient"
+    ? `linear-gradient(${uiTheme.background.angle ?? 135}deg, ${uiTheme.background.from ?? "#0b0d1a"}, ${uiTheme.background.to ?? "#2a0c3d"})`
+    : "";
+  const logoDataUrl = !themeUseDefault ? (uiTheme?.logo_data_url || "") : "";
+
+  // Multi-color palettes (3 stops) for agent + user.
+  // Backwards compatible: if only agent_color/user_color are stored, we build a palette from them.
+  const fallbackAgent: [string, string, string] = ["#0df0ff", "#9933ff", "#ff1aa0"];
+  const fallbackUser:  [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
+  const legacyAgent = !themeUseDefault ? (uiTheme?.orb?.agent_color || "") : "";
+  const legacyUser  = !themeUseDefault ? (uiTheme?.orb?.user_color  || "") : "";
+  const agentPaletteHex = !themeUseDefault
+    ? normalizePalette(uiTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string,string,string] : fallbackAgent))
+    : fallbackAgent;
+  const userPaletteHex = !themeUseDefault
+    ? normalizePalette(uiTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string,string,string] : fallbackUser))
+    : fallbackUser;
+  const agentPaletteRgb = agentPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
+  const userPaletteRgb  = userPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
 
   useEffect(() => {
     const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
@@ -982,6 +1065,19 @@ function HomeContent() {
       {/* Uniform grain overlay — covers every pixel identically */}
       <div className="grain" aria-hidden="true" />
 
+      {/* Optional custom background (per-agent theme) */}
+      {bg && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 0,
+            background: bg,
+          }}
+        />
+      )}
+
       {/* Background glows */}
       <div className="bg-glow bg-glow-1" />
       <div className="bg-glow bg-glow-2" />
@@ -991,7 +1087,21 @@ function HomeContent() {
         {/* ── Top bar (replaces fixed header) ── */}
         <div className="topbar">
           <div className="brand">
-            <div className="brand-dot" />
+            {logoDataUrl ? (
+              <img
+                src={logoDataUrl}
+                alt="logo"
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 6,
+                  objectFit: "cover",
+                  border: "1px solid rgba(255,255,255,0.16)",
+                }}
+              />
+            ) : (
+              <div className="brand-dot" />
+            )}
             <span className="brand-text">NANOSOFT</span>
             <div className="brand-sep" />
             <span className="brand-agent">
@@ -1063,6 +1173,8 @@ function HomeContent() {
             disabled={agentLoading || (status === "idle" && (!!agentError || !agentInfo))}
             userAudioLevel={userAudioLevel}
             agentAudioLevel={agentAudioLevel}
+            agentPaletteRgb={agentPaletteRgb}
+            userPaletteRgb={userPaletteRgb}
           />
         </div>
 

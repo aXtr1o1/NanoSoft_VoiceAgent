@@ -42,6 +42,10 @@ class AgentCreate(BaseModel):
     # then paste the returned document ID here.
     knowledge_base_ids: Optional[List[str]] = []
 
+    # Optional UI customization for the public agent page.
+    # If omitted (or use_default is true), the public page uses the default theme.
+    ui_theme: Optional[dict] = None
+
 
 class AgentUpdate(BaseModel):
     name: Optional[str] = None
@@ -58,6 +62,9 @@ class AgentUpdate(BaseModel):
     # KB ID can also be updated if admin wants to attach a different KB
     knowledge_base_ids: Optional[List[str]] = None
 
+    # Optional UI customization updates for the public agent page.
+    ui_theme: Optional[dict] = None
+
 
 class AgentResponse(BaseModel):
     id: UUID
@@ -73,8 +80,19 @@ class AgentResponse(BaseModel):
     language: Optional[str] = None
     selected_llm: Optional[str] = None
     data_collection_fields: List[str]
+    ui_theme: Optional[dict] = None
     created_at: datetime
     updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AgentPublicResponse(BaseModel):
+    """Public-safe agent info for the shared agent URL page."""
+    elevenlabs_agent_id: str
+    name: str
+    ui_theme: Optional[dict] = None
 
     class Config:
         from_attributes = True
