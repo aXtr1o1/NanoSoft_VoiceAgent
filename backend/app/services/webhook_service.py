@@ -42,12 +42,12 @@ SLA_MESSAGES = {
 def _safe_datetime(value) -> str:
     """Return ISO datetime string or fallback if value is not parseable."""
     if not value:
-        return "0001-01-01T00:00:00"
+        return "1900-01-01T00:00:00"
     try:
         from dateutil import parser as dateutil_parser
         return dateutil_parser.parse(str(value)).strftime("%Y-%m-%dT%H:%M:%S")
     except Exception:
-        return "0001-01-01T00:00:00"
+        return "1900-01-01T00:00:00"
     
 # ─── Chat Bridge ──────────────────────────────────────────────────────────────
 
@@ -138,19 +138,26 @@ async def create_ticket(
     )
 
     # ── Step 1: Build FM payload ──────────────────────────────────────────────
+    PRIORITY_CODE_MAP = {
+    "P1 Emergency": "118140000",
+    "P2 High":      "118140001",
+    "P3 Medium":    "118140002",
+    "P4 Low":       "118140003",
+}
+
     fm_payload = {
         "Building":             request.building or "",
         "Location":             request.building or "",
         "Spot":                 request.spot or "",
         "CustName":             request.caller_name or "",
-        "ContactNo":            request.caller_phone or None,
+        "ContactNo":            request.caller_phone or "",
         "EmailID":              request.caller_email or None,
 
         "ComplaintNo":          None,
-        "ClientWONO":           None,
+        "ClientWONO":           "",
 
         "Date":                 datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S"),
-        "PreferredDt": _safe_datetime(request.preferred_date),
+        "PreferredDt":          _safe_datetime(request.preferred_date),
 
         "ModeofContact":        "Nano AI",
 
@@ -160,7 +167,7 @@ async def create_ticket(
         "NatureofComplaint":    request.nature_of_complaint or "",
         "DetailedDescription":  request.nature_of_complaint or "",
 
-        "Priority": request.priority or "",
+        "Priority":             PRIORITY_CODE_MAP.get(request.priority or "", "118140001"),
 
         "Division":             request.division or "",
         "Discipline":           None,
@@ -175,7 +182,6 @@ async def create_ticket(
             }
         ]
     }
-
     logger.info(f"[FM PAYLOAD] Built | payload={fm_payload}")
 
     # ── Step 2: POST to FM /complaintCreate ───────────────────────────────────
