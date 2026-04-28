@@ -441,7 +441,17 @@ function HomeContent() {
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
-  const [uiTheme, setUiTheme] = useState<any>(null);
+  // undefined = not resolved yet (prevents flash of default theme)
+  // null      = resolved but no theme saved
+  const [uiTheme, setUiTheme] = useState<any>(() => {
+    if (typeof window === "undefined") return undefined;
+    try {
+      const raw = agentId ? localStorage.getItem(`ns_agent_theme_${agentId}`) : null;
+      return raw ? JSON.parse(raw) : undefined;
+    } catch {
+      return undefined;
+    }
+  });
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
   const [duration, setDuration] = useState(0);
@@ -599,13 +609,14 @@ function HomeContent() {
 
       // Theme is stored in OUR backend DB (not ElevenLabs).
       // Fallback: if backend isn't reachable, try localStorage for the creator's device.
-      let resolvedTheme: any = null;
+      // If we already hydrated from localStorage on first render, keep it unless backend returns a value.
+      let resolvedTheme: any = uiTheme ?? null;
       if (BACKEND_URL) {
         try {
           const res = await fetch(`${BACKEND_URL}/agent-themes/public/${encodeURIComponent(agentId)}`);
           if (res.ok) {
             const data = await res.json() as { theme?: any };
-            resolvedTheme = data?.theme ?? null;
+            resolvedTheme = data?.theme ?? resolvedTheme ?? null;
           }
         } catch {}
       }
@@ -637,6 +648,26 @@ function HomeContent() {
 
     return () => { mounted = false; };
   }, [agentId, API_KEY, BACKEND_URL, userId, buildClientHeaders]);
+
+  // Prevent "default theme flash" before theme is resolved.
+  if (uiTheme === undefined) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#070810",
+        color: "rgba(240,237,232,0.75)",
+        fontFamily: "system-ui, sans-serif",
+        letterSpacing: "0.18em",
+        fontSize: 12,
+        textTransform: "uppercase",
+      }}>
+        Loading agent…
+      </div>
+    );
+  }
 
   const themeUseDefault = uiTheme?.use_default !== false;
   const bg = !themeUseDefault && uiTheme?.background?.type === "linear-gradient"
