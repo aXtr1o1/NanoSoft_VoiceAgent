@@ -713,7 +713,6 @@ function DashboardContent() {
       const createdAgentId = data?.elevenlabs_agent_id || "";
       if (createdAgentId) {
         localStorage.setItem("ns_last_agent_id", createdAgentId);
-        // Persist theme locally (no backend needed). Used to build share URL tokens later.
         const theme = useDefaultAgentTheme
           ? { use_default: true }
           : {
@@ -722,14 +721,13 @@ function DashboardContent() {
             logo_data_url: agentLogoDataUrl || undefined,
             orb: { agent_colors: agentOrbColors, user_colors: userOrbColors },
           };
-        try {
-          localStorage.setItem(`ns_agent_theme_${createdAgentId}`, JSON.stringify(theme));
-        } catch {}
 
         // Store theme in backend DB (so shared URLs stay short).
         if (BACKEND_URL) {
           try {
-            await fetch(`${BACKEND_URL}/agent-themes`, {
+            const themeUrl = `${BACKEND_URL}/agent-themes`;
+            console.log("[theme] saving theme to backend", { themeUrl, createdAgentId, userId, theme });
+            const themeRes = await fetch(themeUrl, {
               method: "POST",
               headers: {
                 ...createUserHeader(userId),
@@ -741,6 +739,8 @@ function DashboardContent() {
                 theme,
               }),
             });
+            const themeText = await themeRes.text().catch(() => "");
+            console.log("[theme] save response", { ok: themeRes.ok, status: themeRes.status, body: themeText });
           } catch {}
         }
       }

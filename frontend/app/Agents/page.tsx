@@ -443,15 +443,9 @@ function HomeContent() {
   const [agentError, setAgentError] = useState("");
   // undefined = not resolved yet (prevents flash of default theme)
   // null      = resolved but no theme saved
-  const [uiTheme, setUiTheme] = useState<any>(() => {
-    if (typeof window === "undefined") return undefined;
-    try {
-      const raw = agentId ? localStorage.getItem(`ns_agent_theme_${agentId}`) : null;
-      return raw ? JSON.parse(raw) : undefined;
-    } catch {
-      return undefined;
-    }
-  });
+  // IMPORTANT: don't read localStorage during render (causes hydration mismatch).
+  // We hydrate from localStorage inside an effect after hydration.
+  const [uiTheme, setUiTheme] = useState<any>(undefined);
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
   const [duration, setDuration] = useState(0);
@@ -607,24 +601,29 @@ function HomeContent() {
       let remoteDescription = "";
       const rememberedName = typeof window !== "undefined" ? localStorage.getItem("ns_last_agent_name") || "" : "";
 
-      // Theme is stored in OUR backend DB (not ElevenLabs).
-      // Fallback: if backend isn't reachable, try localStorage for the creator's device.
-      // If we already hydrated from localStorage on first render, keep it unless backend returns a value.
-      let resolvedTheme: any = uiTheme ?? null;
+      // Theme is stored in OUR backend DB (not ElevenLabs). DB-only mode (no local fallback).
+      let resolvedTheme: any = null;
       if (BACKEND_URL) {
         try {
-          const res = await fetch(`${BACKEND_URL}/agent-themes/public/${encodeURIComponent(agentId)}`);
+          const themeUrl = `${BACKEND_URL}/agent-themes/public/${encodeURIComponent(agentId)}`;
+          console.log("[theme] fetching public theme", { themeUrl, agentId });
+          const res = await fetch(themeUrl, {
+            headers: {
+              // ngrok free domains often show a browser interstitial unless this header is present
+              "ngrok-skip-browser-warning": "true",
+            },
+          });
+          const text = await res.text().catch(() => "");
+          console.log("[theme] public theme response", { ok: res.ok, status: res.status, body: text });
           if (res.ok) {
-            const data = await res.json() as { theme?: any };
-            resolvedTheme = data?.theme ?? resolvedTheme ?? null;
+            const data = (text ? JSON.parse(text) : {}) as { theme?: any };
+            resolvedTheme = data?.theme ?? null;
           }
-        } catch {}
-      }
-      if (!resolvedTheme && typeof window !== "undefined") {
-        try {
-          const raw = localStorage.getItem(`ns_agent_theme_${agentId}`);
-          resolvedTheme = raw ? JSON.parse(raw) : null;
-        } catch {}
+        } catch (e) {
+          console.error("[theme] public theme fetch failed", e);
+        }
+      } else {
+        console.log("[theme] BACKEND_URL is empty; cannot fetch theme");
       }
 
       if (API_KEY) {
@@ -649,43 +648,26 @@ function HomeContent() {
     return () => { mounted = false; };
   }, [agentId, API_KEY, BACKEND_URL, userId, buildClientHeaders]);
 
-  // Prevent "default theme flash" before theme is resolved.
-  if (uiTheme === undefined) {
-    return (
-      <div style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "#070810",
-        color: "rgba(240,237,232,0.75)",
-        fontFamily: "system-ui, sans-serif",
-        letterSpacing: "0.18em",
-        fontSize: 12,
-        textTransform: "uppercase",
-      }}>
-        Loading agent…
-      </div>
-    );
-  }
+  const isThemeResolved = uiTheme !== undefined;
+  const effectiveTheme = isThemeResolved ? uiTheme : null;
 
-  const themeUseDefault = uiTheme?.use_default !== false;
-  const bg = !themeUseDefault && uiTheme?.background?.type === "linear-gradient"
-    ? `linear-gradient(${uiTheme.background.angle ?? 135}deg, ${uiTheme.background.from ?? "#0b0d1a"}, ${uiTheme.background.to ?? "#2a0c3d"})`
+  const themeUseDefault = effectiveTheme?.use_default !== false;
+  const bg = !themeUseDefault && effectiveTheme?.background?.type === "linear-gradient"
+    ? `linear-gradient(${effectiveTheme.background.angle ?? 135}deg, ${effectiveTheme.background.from ?? "#0b0d1a"}, ${effectiveTheme.background.to ?? "#2a0c3d"})`
     : "";
-  const logoDataUrl = !themeUseDefault ? (uiTheme?.logo_data_url || "") : "";
+  const logoDataUrl = !themeUseDefault ? (effectiveTheme?.logo_data_url || "") : "";
 
   // Multi-color palettes (3 stops) for agent + user.
   // Backwards compatible: if only agent_color/user_color are stored, we build a palette from them.
   const fallbackAgent: [string, string, string] = ["#0df0ff", "#9933ff", "#ff1aa0"];
   const fallbackUser:  [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
-  const legacyAgent = !themeUseDefault ? (uiTheme?.orb?.agent_color || "") : "";
-  const legacyUser  = !themeUseDefault ? (uiTheme?.orb?.user_color  || "") : "";
+  const legacyAgent = !themeUseDefault ? (effectiveTheme?.orb?.agent_color || "") : "";
+  const legacyUser  = !themeUseDefault ? (effectiveTheme?.orb?.user_color  || "") : "";
   const agentPaletteHex = !themeUseDefault
-    ? normalizePalette(uiTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string,string,string] : fallbackAgent))
+    ? normalizePalette(effectiveTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string,string,string] : fallbackAgent))
     : fallbackAgent;
   const userPaletteHex = !themeUseDefault
-    ? normalizePalette(uiTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string,string,string] : fallbackUser))
+    ? normalizePalette(effectiveTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string,string,string] : fallbackUser))
     : fallbackUser;
   const agentPaletteRgb = agentPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
   const userPaletteRgb  = userPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
@@ -1102,24 +1084,41 @@ function HomeContent() {
       {/* Uniform grain overlay — covers every pixel identically */}
       <div className="grain" aria-hidden="true" />
 
-      {/* Optional custom background (per-agent theme) */}
-      {bg && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 0,
-            background: bg,
-          }}
-        />
-      )}
+      {!isThemeResolved ? (
+        <div style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#070810",
+          color: "rgba(240,237,232,0.75)",
+          fontFamily: "system-ui, sans-serif",
+          letterSpacing: "0.18em",
+          fontSize: 12,
+          textTransform: "uppercase",
+        }}>
+          Loading agent…
+        </div>
+      ) : (
+        <>
+          {/* Optional custom background (per-agent theme) */}
+          {bg && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 0,
+                background: bg,
+              }}
+            />
+          )}
 
-      {/* Background glows */}
-      <div className="bg-glow bg-glow-1" />
-      <div className="bg-glow bg-glow-2" />
+          {/* Background glows */}
+          <div className="bg-glow bg-glow-1" />
+          <div className="bg-glow bg-glow-2" />
 
-      <div className="page">
+          <div className="page">
 
         {/* ── Top bar (replaces fixed header) ── */}
         <div className="topbar">
@@ -1245,7 +1244,9 @@ function HomeContent() {
           </motion.div>
         </div>
 
-      </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
