@@ -20,10 +20,6 @@ class Agent(Base):
     language = Column(String, nullable=True)
     selected_llm = Column(String, nullable=True)
 
-    # Optional UI customization for the public agent page.
-    # Stored as JSON so frontend can evolve without DB migrations.
-    ui_theme = Column(JSON, nullable=True)
-
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

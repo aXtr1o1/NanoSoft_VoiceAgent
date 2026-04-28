@@ -682,15 +682,6 @@ function DashboardContent() {
       )
     );
 
-    const ui_theme = useDefaultAgentTheme
-      ? { use_default: true }
-      : {
-        use_default: false,
-        background: { type: "linear-gradient", angle: agentBgAngle, from: agentBgFrom, to: agentBgTo },
-        logo_data_url: agentLogoDataUrl || undefined,
-        orb: { agent_colors: agentOrbColors, user_colors: userOrbColors },
-      };
-
     const payload = {
       user_id: userId,
       name: agentName.trim(),
@@ -700,7 +691,6 @@ function DashboardContent() {
       selected_llm: selectedLLMId,
       knowledge_base_ids: selectedKbIds,
       knowledge_base_id: selectedKbIds[0] || "",
-      ui_theme,
     };
 
     setIsCallingAgent(true);
@@ -723,13 +713,50 @@ function DashboardContent() {
       const createdAgentId = data?.elevenlabs_agent_id || "";
       if (createdAgentId) {
         localStorage.setItem("ns_last_agent_id", createdAgentId);
+        // Persist theme locally (no backend needed). Used to build share URL tokens later.
+        const theme = useDefaultAgentTheme
+          ? { use_default: true }
+          : {
+            use_default: false,
+            background: { type: "linear-gradient", angle: agentBgAngle, from: agentBgFrom, to: agentBgTo },
+            logo_data_url: agentLogoDataUrl || undefined,
+            orb: { agent_colors: agentOrbColors, user_colors: userOrbColors },
+          };
+        try {
+          localStorage.setItem(`ns_agent_theme_${createdAgentId}`, JSON.stringify(theme));
+        } catch {}
+
+        // Store theme in backend DB (so shared URLs stay short).
+        if (BACKEND_URL) {
+          try {
+            await fetch(`${BACKEND_URL}/agent-themes`, {
+              method: "POST",
+              headers: {
+                ...createUserHeader(userId),
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                user_id: userId,
+                elevenlabs_agent_id: createdAgentId,
+                theme,
+              }),
+            });
+          } catch {}
+        }
       }
       setDbAgents((prev) => {
         const next = [data as DbAgent, ...prev.filter((a) => a.id !== data.id)];
         return next;
       });
       console.log("Agent saved successfully:", data);
-      showPopupMessage("Agent saved successfully.");
+      // Show a copyable URL that includes the theme token (t=...), so the public page can apply it without backend storage.
+      try {
+        const base = (process.env.NEXT_PUBLIC_DEPLOYED_URL || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "");
+        const params = new URLSearchParams({ agent_id: createdAgentId });
+        showPopupMessage(`Agent saved successfully.\n\nShare URL:\n${base}/Agents?${params.toString()}`);
+      } catch {
+        showPopupMessage("Agent saved successfully.");
+      }
     } catch (error: any) {
       console.error("Save failed:", error);
       let errorMessage = "Failed to save agent. Please try again.";

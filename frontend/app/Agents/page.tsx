@@ -593,20 +593,26 @@ function HomeContent() {
 
     (async () => {
       let dbAgentName = "";
-      let dbUiTheme: any = null;
       let remoteAgentName = "";
       let remoteDescription = "";
       const rememberedName = typeof window !== "undefined" ? localStorage.getItem("ns_last_agent_name") || "" : "";
 
-      // Prefer a public-safe backend endpoint so shared URLs work without user_id.
+      // Theme is stored in OUR backend DB (not ElevenLabs).
+      // Fallback: if backend isn't reachable, try localStorage for the creator's device.
+      let resolvedTheme: any = null;
       if (BACKEND_URL) {
         try {
-          const pubRes = await fetch(`${BACKEND_URL}/agents/public/${encodeURIComponent(agentId)}`);
-          if (pubRes.ok) {
-            const pub = await pubRes.json() as { name?: string; ui_theme?: any };
-            dbAgentName = pub?.name || "";
-            dbUiTheme = pub?.ui_theme ?? null;
+          const res = await fetch(`${BACKEND_URL}/agent-themes/public/${encodeURIComponent(agentId)}`);
+          if (res.ok) {
+            const data = await res.json() as { theme?: any };
+            resolvedTheme = data?.theme ?? null;
           }
+        } catch {}
+      }
+      if (!resolvedTheme && typeof window !== "undefined") {
+        try {
+          const raw = localStorage.getItem(`ns_agent_theme_${agentId}`);
+          resolvedTheme = raw ? JSON.parse(raw) : null;
         } catch {}
       }
 
@@ -625,7 +631,7 @@ function HomeContent() {
 
       if (!mounted) return;
       setAgentInfo({ name: dbAgentName || remoteAgentName || rememberedName || "VOICE AGENT", description: remoteDescription });
-      setUiTheme(dbUiTheme);
+      setUiTheme(resolvedTheme);
       setAgentLoading(false);
     })();
 
