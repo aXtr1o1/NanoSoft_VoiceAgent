@@ -62,31 +62,6 @@ async def create_kb_from_file(name: str, file_path: str) -> str:
     kb_id = response.json().get("id")
     logger.info(f"KB created from file | kb_id={kb_id}")
     return kb_id
-async def create_kb_from_url(name: str, url: str) -> str:
-    """Create KB from URL scrape on ElevenLabs, return kb_id"""
-    logger.info(f"Creating KB from URL | name={name} | url={url}")
-    
-    payload = {
-        "name": name,
-        "url": url,
-        "enable_auto_sync": False
-    }
-    
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{ELEVENLABS_BASE_URL}/convai/knowledge-base/url",
-            headers=HEADERS,
-            json=payload
-        )
-    
-    if response.status_code not in [200, 201]:
-        logger.error(f"Failed to create URL KB | status={response.status_code} | response={response.text}")
-        raise HTTPException(status_code=response.status_code, detail=f"URL KB creation failed: {response.text}")
-    
-    kb_id = response.json().get("id")
-    logger.info(f"KB created from URL | kb_id={kb_id}")
-    return kb_id
-
 
 
 async def delete_kb_from_elevenlabs(kb_id: str):

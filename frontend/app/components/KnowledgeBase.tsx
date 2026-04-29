@@ -165,15 +165,11 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   const [textName, setTextName] = useState("");
   const [textContent, setTextContent] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [urlName, setUrlName] = useState("");
-  const [urlAddress, setUrlAddress] = useState("");
-  const [isAddUrlOpen, setIsAddUrlOpen] = useState(false);
   const [isCreatingText, setIsCreatingText] = useState(false);
   const [isAddingFile, setIsAddingFile] = useState(false);
-  const [isAddingUrl, setIsAddingUrl] = useState(false);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseListItem[]>([]);
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<"text" | "file" | "url" | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"text" | "file" | null>(null);
   const [activeKnowledgeBase, setActiveKnowledgeBase] = useState<KnowledgeBaseListItem | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -295,42 +291,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
     }
   };
 
-  const handleAddUrl = async () => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId || !urlName.trim() || !urlAddress.trim()) return;
-
-    setIsAddingUrl(true);
-    try {
-      const formData = new FormData();
-      formData.append("user_id", userId);
-      formData.append("name", urlName.trim());
-      formData.append("kb_type", "url");
-      formData.append("url", urlAddress.trim());
-
-      const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
-        method: "POST",
-        headers: {
-          "user-id": userId,
-          "ngrok-skip-browser-warning": "true",
-        },
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to create URL knowledge base");
-      }
-
-      setIsAddUrlOpen(false);
-      setUrlName("");
-      setUrlAddress("");
-      await fetchKnowledgeBases();
-    } catch (error) {
-      console.error("Add URL knowledge base failed:", error);
-    } finally {
-      setIsAddingUrl(false);
-    }
-  };
-
   const handleDeleteKB = async (kb_id: string) => {
     const userId = getUserId();
     if (!BACKEND_URL || !userId) return;
@@ -389,8 +349,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       await handleCreateText();
     } else if (confirmAction === "file") {
       await handleAddFile();
-    } else if (confirmAction === "url") {
-      await handleAddUrl();
     }
     setConfirmAction(null);
   };
@@ -434,7 +392,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           <h3 style={{ fontSize: 26, lineHeight: 1.2, marginBottom: 8, fontWeight: 600, letterSpacing: "0.2px" }}>Knowledge Base</h3>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, maxWidth: 640 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(150px, 1fr))", gap: 10, maxWidth: 430 }}>
           <button
             type="button"
             className="panel"
@@ -471,35 +429,12 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
           >
             <span style={{ fontSize: 16, lineHeight: 1 }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5" />
-                <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5" />
-                <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5"/>
+                <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5"/>
+                <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5"/>
               </svg>
             </span>
             <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Add Files</span>
-          </button>
-
-          <button
-            type="button"
-            className="panel"
-            onClick={() => setIsAddUrlOpen(true)}
-            style={{
-              textAlign: "left",
-              minHeight: 78,
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              cursor: "pointer",
-              padding: "14px 16px",
-            }}
-          >
-            <span style={{ fontSize: 16, lineHeight: 1 }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Import URL</span>
           </button>
         </div>
 
@@ -527,113 +462,106 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 <span>Last updated</span>
                 <span></span>
               </div>
-              {knowledgeBases.map((kb, index) => {
-                const isLastItem = knowledgeBases.length > 2 && index >= knowledgeBases.length - 2;
-                return (
+              {knowledgeBases.map((kb) => (
+                <div 
+                  key={kb.id} 
+                  style={{ position: "relative" }}
+                >
                   <div
-                    key={kb.id}
-                    style={{ position: "relative" }}
+                    onClick={() => setActiveKnowledgeBase(kb)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      border: "1px solid var(--border)",
+                      borderRadius: 8,
+                      background: "var(--surface)",
+                      cursor: "pointer",
+                      display: "grid",
+                      gridTemplateColumns: "2fr 1fr auto auto",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
                   >
-                    <div
-                      onClick={() => setActiveKnowledgeBase(kb)}
-                      style={{
-                        width: "100%",
-                        textAlign: "left",
-                        padding: "10px 12px",
-                        border: "1px solid var(--border)",
-                        borderRadius: 8,
-                        background: "var(--surface)",
-                        cursor: "pointer",
-                        display: "grid",
-                        gridTemplateColumns: "2fr 1fr auto auto",
-                        alignItems: "center",
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
-                      <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
+                    
+                    <div style={{ position: "relative" }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuOpenId(menuOpenId === kb.id ? null : kb.id);
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                        onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                        style={{
+                          width: 26, height: 26, borderRadius: 6,
+                          border: "none", background: "transparent",
+                          color: "var(--muted-2)",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          cursor: "pointer", transition: "background 0.1s", padding: 0,
+                        }}
+                      >
+                        <DotsIcon />
+                      </button>
 
-                      <div style={{ position: "relative" }}>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setMenuOpenId(menuOpenId === kb.id ? null : kb.id);
-                          }}
-                          onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
-                          onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
-                          style={{
-                            width: 26, height: 26, borderRadius: 6,
-                            border: "none", background: "transparent",
-                            color: "var(--muted-2)",
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            cursor: "pointer", transition: "background 0.1s", padding: 0,
-                          }}
-                        >
-                          <DotsIcon />
-                        </button>
-
-                        {menuOpenId === kb.id && (
-                          <>
-                            <div
-                              style={{ position: "fixed", inset: 0, zIndex: 150 }}
-                              onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); }}
-                            />
-                            <div
-                              style={{
-                                position: "absolute",
-                                right: 0,
-                                top: isLastItem ? "auto" : "100%",
-                                bottom: isLastItem ? "100%" : "auto",
-                                marginTop: isLastItem ? 0 : 6,
-                                marginBottom: isLastItem ? 6 : 0,
-                                background: "var(--bg)",
-                                border: "1px solid var(--border-2)",
-                                borderRadius: 10,
-                                boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
-                                minWidth: 130,
-                                zIndex: 160,
-                              }}
-                            >
-                              {[
-                                { label: "Rename", icon: "✎" },
-                                { label: "Delete", icon: "✕", danger: true },
-                              ].map((item, i) => (
-                                <div
-                                  key={item.label}
-                                  role="button"
-                                  tabIndex={0}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setMenuOpenId(null);
-                                    if (item.label === "Delete") setConfirmDeleteId(kb.id);
-                                    if (item.label === "Rename") setRenameId(kb.id);
-                                  }}
-                                  onMouseEnter={(e) => e.currentTarget.style.background = item.danger ? "rgba(255,85,85,0.12)" : "var(--surface)"}
-                                  onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
-                                  style={{
-                                    display: "flex", alignItems: "center", gap: 8,
-                                    padding: "8px 12px", fontSize: 12, fontWeight: 500,
-                                    color: item.danger ? "#ff5555" : "var(--fg)",
-                                    cursor: "pointer", background: "var(--bg)",
-                                    borderTop: i > 0 ? "1px solid var(--border)" : "none",
-                                    transition: "background 0.1s",
-                                  }}
-                                >
-                                  <span style={{ fontSize: 12, opacity: 0.6 }}>{item.icon}</span>
-                                  {item.label}
-                                </div>
-                              ))}
-                            </div>
-                          </>
-                        )}
-                      </div>
-
-                      <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
+                      {menuOpenId === kb.id && (
+                        <>
+                          <div 
+                            style={{ position: "fixed", inset: 0, zIndex: 90 }} 
+                            onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); }}
+                          />
+                          <div
+                            style={{
+                              position: "absolute", right: 0, top: 32,
+                              background: "var(--bg)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 8,
+                              boxShadow: "var(--shadow)",
+                              minWidth: 120,
+                              zIndex: 100,
+                              overflow: "hidden",
+                            }}
+                          >
+                            {[
+                              { label: "Rename", icon: "✎" },
+                              { label: "Delete", icon: "✕", danger: true },
+                            ].map((item, i) => (
+                              <div
+                                key={item.label}
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuOpenId(null);
+                                  if (item.label === "Delete") setConfirmDeleteId(kb.id);
+                                  if (item.label === "Rename") setRenameId(kb.id);
+                                }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = item.danger ? "rgba(255,85,85,0.12)" : "var(--surface)"}
+                                onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                style={{
+                                  display: "flex", alignItems: "center", gap: 8,
+                                  padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                  color: item.danger ? "#ff5555" : "var(--fg)",
+                                  cursor: "pointer", background: "var(--bg)",
+                                  borderTop: i > 0 ? "1px solid var(--border)" : "none",
+                                  transition: "background 0.1s",
+                                }}
+                              >
+                                <span style={{ fontSize: 12, opacity: 0.6 }}>{item.icon}</span>
+                                {item.label}
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </div>
+
+                    <span style={{ color: "var(--muted-2)", fontSize: 16 }}>›</span>
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -812,9 +740,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5" />
-                  <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5" />
-                  <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5"/>
+                  <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5"/>
+                  <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5"/>
                 </svg>
               </div>
               <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Add Files</h3>
@@ -853,9 +781,9 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     }}
                   >
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M12 16V8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                      <path d="M8.5 11.5L12 8l3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                      <path d="M5 16.5A4.5 4.5 0 0 1 6.5 8h1A6.5 6.5 0 0 1 19 13.5a4 4 0 0 1-1 7.9H7a4 4 0 0 1-2-7.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M12 16V8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+                      <path d="M8.5 11.5L12 8l3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+                      <path d="M5 16.5A4.5 4.5 0 0 1 6.5 8h1A6.5 6.5 0 0 1 19 13.5a4 4 0 0 1-1 7.9H7a4 4 0 0 1-2-7.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
                   </div>
                   <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.4, color: "var(--fg)" }}>Click or drag files to upload</div>
@@ -1023,120 +951,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
         </div>
       )}
 
-      {isAddUrlOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0, 0, 0, 0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 200,
-            padding: 20,
-          }}
-          onClick={() => setIsAddUrlOpen(false)}
-        >
-          <div
-            className="panel"
-            style={{
-              width: "100%",
-              maxWidth: 520,
-              borderRadius: 18,
-              padding: 18,
-              fontFamily: modalFontFamily,
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 10,
-                  border: "1px solid var(--border)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "var(--surface-2)",
-                }}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Import URL</h3>
-            </div>
-
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Name</div>
-              <input
-                type="text"
-                placeholder="e.g. Documentation Hub"
-                value={urlName}
-                onChange={(event) => setUrlName(event.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "14px",
-                  borderRadius: 12,
-                  border: "1px solid var(--border)",
-                  fontSize: 14,
-                  fontWeight: 500,
-                  lineHeight: 1.45,
-                  background: "var(--surface)",
-                  color: "var(--fg)",
-                  outline: "none",
-                }}
-              />
-            </div>
-
-            <div style={{ marginBottom: 18 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Address</div>
-              <input
-                type="text"
-                placeholder="https://example.com/docs"
-                value={urlAddress}
-                onChange={(event) => setUrlAddress(event.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "14px",
-                  borderRadius: 12,
-                  border: "1px solid var(--border)",
-                  fontSize: 14,
-                  fontWeight: 500,
-                  lineHeight: 1.45,
-                  background: "var(--surface)",
-                  color: "var(--fg)",
-                  outline: "none",
-                }}
-              />
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                onClick={() => setConfirmAction("url")}
-                disabled={!urlName.trim() || !urlAddress.trim() || isAddingUrl}
-                style={{
-                  border: "none",
-                  background: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "#6b7280" : "#111",
-                  color: "#fff",
-                  borderRadius: 12,
-                  padding: "10px 16px",
-                  fontSize: 14,
-                  fontWeight: 600,
-                  letterSpacing: "0.2px",
-                  cursor: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "not-allowed" : "pointer",
-                }}
-              >
-                {isAddingUrl ? "Adding..." : "Import URL"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {confirmAction && (
         <div
           style={{
@@ -1166,9 +980,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             <p style={{ fontSize: 14, lineHeight: 1.5, color: "var(--muted)", marginBottom: 16 }}>
               {confirmAction === "text"
                 ? "Save this text knowledge base?"
-                : confirmAction === "url"
-                  ? "Import content from this URL?"
-                  : "Save this file knowledge base?"}
+                : "Save this file knowledge base?"}
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
               <button

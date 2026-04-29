@@ -31,7 +31,7 @@ async def save_conversation_to_db(
             data = await fetch_conversation(elevenlabs_conversation_id)
             status = data.get("status", "")
             logger.info(f"Poll attempt {attempt}/{MAX_ATTEMPTS} | status={status}")
-            if status in ("done", "completed") and len(data.get("transcript", [])) > 0:
+            if status != "processing":
                 break
         except HTTPException as exc:
             logger.warning(f"ElevenLabs fetch failed on attempt {attempt} | status={exc.status_code} | detail={exc.detail}")

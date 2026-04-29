@@ -6,4 +6,3 @@ httpx
 python-dotenv
 python-multipart
 pydantic[email]
-python-dateutil
