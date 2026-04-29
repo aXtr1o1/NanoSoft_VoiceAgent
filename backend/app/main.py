@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import Base, engine
 import models
-from routers import users, agents, conversations, voices, webhook
+from routers import users, agents, conversations, voices, webhook, agent_themes
 from logger import get_logger
 from routers import knowledge_base
 
@@ -58,6 +58,7 @@ app.add_middleware(
 # Existing routers
 app.include_router(users.router)
 app.include_router(agents.router)
+app.include_router(agent_themes.router)
 app.include_router(conversations.router)
 app.include_router(voices.router)
 app.include_router(knowledge_base.router)
