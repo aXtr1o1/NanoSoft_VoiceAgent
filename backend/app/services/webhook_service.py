@@ -6,7 +6,6 @@
 #   - UPDATED: get_ticket_status — uses ticket_id (ComplaintNo) not phone
 #   - UPDATED: get_locations_for_user — calls BOTH complaintSelect AND requestDetails
 # ============================================================
-
 from sqlalchemy.orm import Session
 from datetime import datetime
 import uuid
@@ -40,14 +39,14 @@ SLA_MESSAGES = {
 }
 
 def _safe_datetime(value) -> str:
-    """Return ISO datetime string or fallback if value is not parseable."""
     if not value:
-        return "1900-01-01T00:00:00"
+        return datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
     try:
         from dateutil import parser as dateutil_parser
         return dateutil_parser.parse(str(value)).strftime("%Y-%m-%dT%H:%M:%S")
     except Exception:
-        return "1900-01-01T00:00:00"
+        # If unparseable (e.g. "Today evening"), use current datetime
+        return datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
     
 # ─── Chat Bridge ──────────────────────────────────────────────────────────────
 
@@ -137,17 +136,9 @@ async def create_ticket(
         f"nature={request.nature_of_complaint}"
     )
 
-    # ── Step 1: Build FM payload ──────────────────────────────────────────────
-    PRIORITY_CODE_MAP = {
-    "P1 Emergency": "118140000",
-    "P2 High":      "118140001",
-    "P3 Medium":    "118140002",
-    "P4 Low":       "118140003",
-}
-
     fm_payload = {
         "Building":             request.building or "",
-        "Location":             request.building or "",
+        "Location":             request.locality or "",
         "Spot":                 request.spot or "",
         "CustName":             request.caller_name or "",
         "ContactNo":            request.caller_phone or "",
@@ -164,14 +155,15 @@ async def create_ticket(
         "ServiceType":          request.issue_type or "",
         "ComplaintType":        request.complaint_type or "",
         "WorkOrderType":        "General",
-        "NatureofComplaint":    request.nature_of_complaint or "",
+        "NatureofComplaint":    request.matched_nature or request.nature_of_complaint or "",
         "DetailedDescription":  request.nature_of_complaint or "",
 
-        "Priority":             PRIORITY_CODE_MAP.get(request.priority or "", "118140001"),
+        "Priority":             request.priority,
 
-        "Division":             request.division or "",
+        "Division":             request.issue_type or "",
         "Discipline":           None,
 
+        "UserID":               str(user.user_id_header or ""),
         "Status":               "Open",
         "ContractStatus":       None,
 
@@ -187,9 +179,9 @@ async def create_ticket(
     # ── Step 2: POST to FM /complaintCreate ───────────────────────────────────
     complaint_no = None
     fm_success = False
-
+ 
     try:
-        fm_create_url = f"{user.base_url.rstrip('/')}/complaintCreate"
+        fm_create_url = f"{user.base_url.rstrip('/')}/createComplaint"
         headers = {
             "Content-Type":  "application/json",
             "accept":        "*/*",
@@ -208,10 +200,15 @@ async def create_ticket(
             output_data = fm_data.get("Output", {}).get("Data", [])
 
             if output_data and len(output_data) > 0:
-                # Store whatever ComplaintNo FM returns — even error text
-                complaint_no = output_data[0].get("ComplaintNo")
-                logger.info(f"[FM CREATE] ComplaintNo received = {complaint_no}")
-                fm_success = True
+                raw = (output_data[0].get("ComplaintNo") or "").strip()
+                process_status = output_data[0].get("ProcessStatus", 0)
+                if process_status == 1 and raw:
+                    complaint_no = raw
+                    fm_success = True
+                    logger.info(f"[FM CREATE] ComplaintNo received = {complaint_no}")
+                else:
+                    logger.error(f"[FM CREATE] FM rejected | reason={raw}")
+                    fm_success = False
             else:
                 logger.warning(f"[FM CREATE] No Data in response | response={fm_data}")
         else:
@@ -234,7 +231,7 @@ async def create_ticket(
             caller_phone=request.caller_phone or None,
             caller_email=request.caller_email or None,
             building=request.building,
-            floor=request.floor,
+            floor="",
             spot=request.spot,
             nature_of_complaint=request.nature_of_complaint or None,
             issue_type=request.issue_type or None,
@@ -424,28 +421,31 @@ async def get_locations_for_user(
 
 def _build_location_context(records: list) -> str:
     """
-    Transforms FM complaintSelect records into a hierarchical
-    Building → Floor → Spot string for the voice agent.
+    Transforms FM complaintSelect records into a clean
+    Building list. Floor/Spot shown if available, skipped gracefully if null.
     """
     buildings: dict = {}
 
     for rec in records:
-        b_name = rec.get("BuildingName", "").strip()
-        f_name = rec.get("FloorName", "").strip()
-        s_name = rec.get("SpotName", "").strip()
-        s_type = rec.get("SpotTypeName", "").strip()
+        b_name = (rec.get("BuildingName") or "").strip()
+        f_name = (rec.get("FloorName")    or "").strip()
+        s_name = (rec.get("SpotName")     or "").strip()
+        s_type = (rec.get("SpotTypeName") or "").strip()
+        l_name = (rec.get("LocalityName") or "").strip()
 
-        if not b_name or not f_name or not s_name:
-            continue
+        if not b_name:
+            continue  # skip only if building itself is missing
 
         if b_name not in buildings:
-            buildings[b_name] = {}
-        if f_name not in buildings[b_name]:
-            buildings[b_name][f_name] = []
+            buildings[b_name] = {"_locality": l_name, "_floors": {}}
 
-        spot_label = f"{s_name} ({s_type})" if s_type else s_name
-        if spot_label not in buildings[b_name][f_name]:
-            buildings[b_name][f_name].append(spot_label)
+        if f_name:
+            if f_name not in buildings[b_name]["_floors"]:
+                buildings[b_name]["_floors"][f_name] = []
+            if s_name:
+                spot_label = f"{s_name} ({s_type})" if s_type else s_name
+                if spot_label not in buildings[b_name]["_floors"][f_name]:
+                    buildings[b_name]["_floors"][f_name].append(spot_label)
 
     if not buildings:
         return ""
@@ -455,12 +455,19 @@ def _build_location_context(records: list) -> str:
     lines.append("AVAILABLE LOCATIONS")
     lines.append("=" * 50)
     lines.append("")
-    for b_idx, (building, floors) in enumerate(buildings.items(), 1):
-        lines.append(f"  • Building {b_idx} : {building}")
-        for floor, spots in floors.items():
-            lines.append(f"    Floor : {floor}")
-            for spot in spots:
-                lines.append(f"      - {spot}")
+
+    for b_idx, (building, data) in enumerate(buildings.items(), 1):
+        locality = data.get("_locality", "")
+        floors   = data.get("_floors", {})
+        lines.append(f"  {building}")
+        lines.append(f"    Locality   : {locality if locality else '-'}")
+        if floors:
+            for floor, spots in floors.items():
+                lines.append(f"    Floor      : {floor}")
+                for spot in spots:
+                    lines.append(f"      Spot     : {spot}")
+        else:
+            pass  # No floor or spot — omit completely from context
         lines.append("")
 
     return "\n".join(lines).strip()
@@ -477,10 +484,10 @@ def _build_request_details_context(output: dict) -> str:
         lines.append("=" * 50)
         lines.append("COMPLAINT TYPES")
         lines.append("=" * 50)
-        for ct in complaint_types:
-            name = ct.get("ComplaintTypeName", "").strip()
+        for idx, ct in enumerate(complaint_types, 1):
+            name = (ct.get("ComplaintTypeName") or "").strip()
             if name:
-                lines.append(f"  • {name}")
+                lines.append(f"  {idx}. {name}")
         lines.append("")
 
     # ── Nature of Complaints ──────────────────────────────────────────────────
@@ -489,19 +496,20 @@ def _build_request_details_context(output: dict) -> str:
         lines.append("=" * 50)
         lines.append("NATURE OF COMPLAINTS")
         lines.append("=" * 50)
-        for n in natures:
-            nature_name   = n.get("ComplaintNatureName", "").strip()
-            division_name = n.get("DivisionName", "").strip()
-            division_code = n.get("DivisionCode", "").strip()
-            priority_name = n.get("PriorityName") or "Not Set"
-            type_name     = n.get("CCMComplaintTypeName", "").strip()
+        lines.append("")
+        for idx, n in enumerate(natures, 1):
+            nature_name   = (n.get("ComplaintNatureName")    or "").strip()
+            division_name = (n.get("DivisionName")           or "").strip()
+            division_code = (n.get("DivisionCode")           or "").strip()
+            priority_name = (n.get("PriorityName")           or "Not Set").strip()
+            type_name     = (n.get("CCMComplaintTypeName")   or "").strip()
 
             if nature_name:
-                lines.append(f"  • Nature         : {nature_name}")
-                lines.append(f"    issue_type     : {division_name}")
-                lines.append(f"    division       : {division_code}")
-                lines.append(f"    priority       : {priority_name}")
-                lines.append(f"    complaint_type : {type_name}")
+                lines.append(f"  [{idx}] {nature_name}")
+                lines.append(f"       Issue Type      : {division_name}")
+                lines.append(f"       Division        : {division_code}")
+                lines.append(f"       Priority        : {priority_name}")
+                lines.append(f"       Complaint Type  : {type_name}")
                 lines.append("")
 
     # ── Divisions ─────────────────────────────────────────────────────────────
@@ -510,11 +518,11 @@ def _build_request_details_context(output: dict) -> str:
         lines.append("=" * 50)
         lines.append("DIVISIONS")
         lines.append("=" * 50)
-        for d in divisions:
-            d_name = d.get("DivisionName", "").strip()
-            d_code = d.get("DivisionCode", "").strip()
+        for idx, d in enumerate(divisions, 1):
+            d_name = (d.get("DivisionName") or "").strip()
+            d_code = (d.get("DivisionCode") or "").strip()
             if d_name:
-                lines.append(f"  • {d_name} ({d_code})")
+                lines.append(f"  {idx}. {d_name:<35} Code : {d_code}")
         lines.append("")
 
     return "\n".join(lines).strip()
@@ -526,9 +534,7 @@ def _build_user_details_context(name: str, email: str) -> str:
     lines.append("=" * 50)
     lines.append("CALLER DETAILS (PRE-FETCHED)")
     lines.append("=" * 50)
-    if name:
-        lines.append(f"  • Name  : {name}")
-    if email:
-        lines.append(f"  • Email : {email}")
+    lines.append(f"  Name   : {name  if name  else '-'}")
+    lines.append(f"  Email  : {email if email else '-'}")
     lines.append("")
     return "\n".join(lines).strip()

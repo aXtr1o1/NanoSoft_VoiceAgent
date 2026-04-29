@@ -32,13 +32,13 @@ export default function LoginPage() {
           const user = await res.json();
 
           // ✅ ALERT: Show exactly what was fetched
-          alert(
-            `✅ FM Credentials Fetched Successfully!\n\n` +
-            `User ID     : ${userId}\n` +
-            `base_url    : ${user.base_url || "❌ MISSING"}\n` +
-            `jwt_token   : ${user.jwt_token ? user.jwt_token.slice(0, 40) + "..." : "❌ MISSING"}\n` +
-            `userid_hdr  : ${user.user_id_header || "❌ MISSING"}`
-          );
+          // alert(
+          //   `✅ FM Credentials Fetched Successfully!\n\n` +
+          //   `User ID     : ${userId}\n` +
+          //   `base_url    : ${user.base_url || "❌ MISSING"}\n` +
+          //   `jwt_token   : ${user.jwt_token ? user.jwt_token.slice(0, 40) + "..." : "❌ MISSING"}\n` +
+          //   `userid_hdr  : ${user.user_id_header || "❌ MISSING"}`
+          // );
 
           if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
           if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
