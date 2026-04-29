@@ -2119,8 +2119,8 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                  <div style={{ marginTop: 12, flex: 1, minHeight: 0, borderRadius: 16, border: "1px solid var(--border)", overflow: "hidden", background: `linear-gradient(${agentBgAngle}deg, ${agentBgFrom}, ${agentBgTo})`, position: "relative" }}>
-                    <div style={{ position: "absolute", top: 10, right: 10, display: "flex", gap: 8, zIndex: 2 }}>
+                  <div style={{ marginTop: 12, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="settings"
@@ -2139,13 +2139,244 @@ function DashboardContent() {
                       </button>
                     </div>
 
-                    <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <div style={{ width: 140, height: 140, position: "relative" }}>
-                        <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: "1px solid rgba(255,255,255,0.16)", overflow: "hidden", boxShadow: `0 0 24px ${agentOrbColors[0]}55, 0 0 80px ${agentOrbColors[0]}22` }}>
-                          <MiniAuraOrb size={140} agentColors={agentOrbColors} userColors={userOrbColors} talker={previewTalker} />
+                  <div
+                    style={{
+                      flex: 1,
+                      minHeight: 320,
+                      borderRadius: 16,
+                      border: "1px solid var(--border)",
+                      overflow: "hidden",
+                      background: `linear-gradient(${agentBgAngle}deg, ${agentBgFrom}, ${agentBgTo})`,
+                      position: "relative",
+                    }}
+                  >
+                    <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap');`}</style>
+                    <div
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        pointerEvents: "none",
+                        opacity: 0.45,
+                        backgroundImage:
+                          "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E\")",
+                      }}
+                    />
+                    <div
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        width: 180,
+                        height: 180,
+                        top: -60,
+                        left: -50,
+                        borderRadius: "50%",
+                        filter: "blur(48px)",
+                        background: "radial-gradient(circle, rgba(160,126,200,0.14) 0%, transparent 70%)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                    <div
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        width: 160,
+                        height: 160,
+                        bottom: -40,
+                        right: -40,
+                        borderRadius: "50%",
+                        filter: "blur(44px)",
+                        background: "radial-gradient(circle, rgba(126,184,212,0.11) 0%, transparent 70%)",
+                        pointerEvents: "none",
+                      }}
+                    />
+
+                    <div
+                      style={{
+                        position: "relative",
+                        zIndex: 1,
+                        height: "100%",
+                        minHeight: 300,
+                        display: "grid",
+                        gridTemplateRows: "auto 1fr auto",
+                        padding: "14px 14px 12px",
+                        fontFamily: "'DM Sans', system-ui, sans-serif",
+                        color: "#f0ede8",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                          {agentLogoDataUrl ? (
+                            <img
+                              src={agentLogoDataUrl}
+                              alt=""
+                              style={{
+                                width: 16,
+                                height: 16,
+                                borderRadius: 5,
+                                objectFit: "cover",
+                                border: "1px solid rgba(255,255,255,0.16)",
+                                flexShrink: 0,
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: "50%",
+                                background: "#c8a96e",
+                                boxShadow: "0 0 6px #c8a96e",
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <span style={{ fontSize: 9, fontWeight: 500, letterSpacing: "0.28em", whiteSpace: "nowrap" }}>NANOSOFT</span>
+                          <div style={{ width: 1, height: 11, background: "rgba(255,255,255,0.15)", flexShrink: 0 }} />
+                          <span
+                            style={{
+                              fontSize: 8,
+                              fontWeight: 300,
+                              letterSpacing: "0.16em",
+                              color: "rgba(240,237,232,0.42)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              maxWidth: 120,
+                            }}
+                          >
+                            {(agentName || "Voice Agent").toUpperCase()}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 500,
+                              letterSpacing: "0.08em",
+                              padding: "3px 9px",
+                              border: "1px solid rgba(255,255,255,0.09)",
+                              borderRadius: 100,
+                              background: "rgba(255,255,255,0.05)",
+                            }}
+                          >
+                            0:12
+                          </span>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "4px 10px",
+                              borderRadius: 100,
+                              background: "rgba(255,255,255,0.04)",
+                              border: "1px solid rgba(255,255,255,0.07)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: 4,
+                                height: 4,
+                                borderRadius: "50%",
+                                background: "#7eb8d4",
+                                boxShadow: "0 0 5px #7eb8d4",
+                              }}
+                            />
+                            <span
+                              style={{
+                                fontSize: 8,
+                                letterSpacing: "0.18em",
+                                color: "#7eb8d4",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              CONNECTED
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 0, padding: "4px 0" }}>
+                        <h2
+                          style={{
+                            margin: 0,
+                            fontSize: "clamp(1.15rem, 3.2vw, 1.65rem)",
+                            fontWeight: 800,
+                            letterSpacing: "-0.02em",
+                            lineHeight: 1.05,
+                            textAlign: "center",
+                            textShadow: "0 1px 18px rgba(0,0,0,0.35)",
+                          }}
+                        >
+                          {agentName || "Voice Agent"}
+                        </h2>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: 8,
+                            fontWeight: 400,
+                            letterSpacing: "0.2em",
+                            color: "rgba(240,237,232,0.42)",
+                            textTransform: "uppercase",
+                            textAlign: "center",
+                            maxWidth: 220,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {greetingMessage.length > 90 ? `${greetingMessage.slice(0, 90).trim()}…` : greetingMessage || "Tap the orb to begin your session."}
+                        </p>
+                        <div style={{ marginTop: 4, flexShrink: 0 }}>
+                          <div style={{ width: 112, height: 112, position: "relative" }}>
+                            <div
+                              style={{
+                                position: "absolute",
+                                inset: 0,
+                                borderRadius: "50%",
+                                border: "1px solid rgba(255,255,255,0.14)",
+                                overflow: "hidden",
+                                boxShadow: `0 0 22px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}66, 0 0 64px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}26`,
+                              }}
+                            >
+                              <MiniAuraOrb size={112} agentColors={agentOrbColors} userColors={userOrbColors} talker={previewTalker} />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 14,
+                            padding: "7px 16px",
+                            border: "1px solid rgba(255,255,255,0.08)",
+                            borderRadius: 100,
+                            background: "rgba(255,255,255,0.05)",
+                            backdropFilter: "blur(12px)",
+                          }}
+                        >
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                            <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.04em" }}>0:12</span>
+                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Duration</span>
+                          </div>
+                          <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                            <span style={{ fontSize: 10, letterSpacing: "0.06em", fontWeight: 500 }}>a1b2c3d4…</span>
+                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Session ID</span>
+                          </div>
+                          <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                            <span style={{ fontSize: 11, fontWeight: 500, textTransform: "capitalize" }}>
+                              {previewTalker === "user" ? "Listening" : "Speaking"}
+                            </span>
+                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Mode</span>
+                          </div>
                         </div>
                       </div>
                     </div>
+                  </div>
                   </div>
                 </div>
               </div>
