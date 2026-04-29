@@ -648,9 +648,34 @@ function HomeContent() {
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
           let locationContext = "";
-          if (subUserId) {
-            try {
-              const locRes = await fetch(
+
+// ── Ensure FM creds are available (handles direct URL access without login) ──
+let fmBaseUrl = sessionStorage.getItem("fm_base_url") || "";
+let fmJwtToken = sessionStorage.getItem("fm_jwt_token") || "";
+let fmUseridHeader = sessionStorage.getItem("fm_userid_header") || "";
+
+if (!fmBaseUrl && userId && BACKEND_URL) {
+  try {
+    const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+    });
+    if (userRes.ok) {
+      const user = await userRes.json();
+      fmBaseUrl = user.base_url || "";
+      fmJwtToken = user.jwt_token || "";
+      fmUseridHeader = user.user_id_header || "";
+      sessionStorage.setItem("fm_base_url", fmBaseUrl);
+      sessionStorage.setItem("fm_jwt_token", fmJwtToken);
+      sessionStorage.setItem("fm_userid_header", fmUseridHeader);
+    }
+  } catch (e) {
+    console.warn("Failed to fetch FM creds in startCall:", e);
+  }
+}
+
+if (subUserId) {
+  try {
+    const locRes = await fetch(
   `${BACKEND_URL}/webhook/get-locations`,
   {
     method: "POST",
@@ -660,9 +685,9 @@ function HomeContent() {
     },
     body: JSON.stringify({
   sub_user_id: subUserId,
-  fm_url: sessionStorage.getItem("fm_base_url") || process.env.NEXT_PUBLIC_FM_URL || "",
-  fm_auth_token: sessionStorage.getItem("fm_jwt_token") || process.env.NEXT_PUBLIC_FM_AUTH_TOKEN || "",
-  fm_userid_header: sessionStorage.getItem("fm_userid_header") || process.env.NEXT_PUBLIC_FM_USERID_HEADER || "",
+  fm_url: fmBaseUrl,
+  fm_auth_token: fmJwtToken,
+  fm_userid_header: fmUseridHeader,
 }),
   }
 );
