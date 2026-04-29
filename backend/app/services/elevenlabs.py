@@ -48,111 +48,122 @@ def _raise_elevenlabs_unreachable(exc: Exception) -> None:
 
 TOOLS = [
     {
-        "name": "get_customer_by_phone",
-        "description": "Fetch customer details using their phone number. Call this immediately after the caller gives their phone number.",
-        "url": f"{BACKEND_URL}/webhook/get-customer",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "phone": {
-                    "type": "string",
-                    "description": "The phone number provided by the caller."
-                }
-            },
-            "required": ["phone"]
-        }
-    },
-    {
         "name": "create_ticket",
-        "description": "Create a service ticket after confirming the issue type, priority, and location with the caller.",
+        "description": "Create a service ticket after confirming issue, location, and caller details.",
         "url": f"{BACKEND_URL}/webhook/create-ticket",
         "schema": {
             "type": "object",
             "properties": {
-                "customer_phone": {
+                "user_id": {
                     "type": "string",
-                    "description": "The caller's phone number used to link the ticket to their account."
+                    "dynamic_variable": "user_id"
                 },
-                "customer_name": {
+                "caller_name": {
                     "type": "string",
-                    "description": "The caller's full name collected during the conversation."
+                    "description": "The exact name spoken by the caller."
                 },
-                "customer_email": {
+                "caller_phone": {
                     "type": "string",
-                    "description": "The caller's email address if provided, otherwise leave as empty string."
+                    "description": "The exact phone number spoken by the caller."
+                },
+                "caller_email": {
+                    "type": "string",
+                    "description": "The caller's email if provided, otherwise empty string."
+                },
+                "preferred_date": {
+                    "type": "string",
+                    "description": "Preferred visit date/time as spoken by caller e.g. tomorrow morning."
                 },
                 "conversation_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
                 },
-                "issue_type": {
-                    "type": "string",
-                    "description": "The category of the issue. One of: HVAC, Electrical, Plumbing, Housekeeping.",
-                    "enum": ["HVAC", "Electrical", "Plumbing", "Housekeeping"]
-                },
-                "priority": {
-                    "type": "string",
-                    "description": "The priority level based on issue severity. One of: Emergency, High, Normal, Low.",
-                    "enum": ["Emergency", "High", "Normal", "Low"]
-                },
                 "building": {
                     "type": "string",
-                    "description": "The building name where the issue is located, confirmed by the caller."
+                    "description": "Full building name confirmed by caller from location_context."
                 },
                 "floor": {
                     "type": "string",
-                    "description": "The floor number or name where the issue is located, confirmed by the caller."
+                    "description": "Full floor name confirmed by caller from location_context."
                 },
                 "spot": {
                     "type": "string",
-                    "description": "The specific spot or area such as cabin, meeting room, or server room."
+                    "description": "Full spot or area name confirmed by caller from location_context."
+                },
+                "nature_of_complaint": {
+                    "type": "string",
+                    "description": "One-line issue description as spoken by the caller."
+                },
+                "locality": {
+                    "type": "string",
+                    "description": "MANDATORY. Exact locality value read from location_context under the confirmed building. Never pass empty string."
+                },
+                "matched_nature": {
+                    "type": "string",
+                    "description": "EXACT ComplaintNatureName from NATURE OF COMPLAINTS in location_context that best matches caller description. Never pass null or empty."
+                },
+                "issue_type": {
+                    "type": "string",
+                    "description": "EXACT DivisionName from RAG match in location_context e.g. Plumbing System."
+                },
+                "complaint_type": {
+                    "type": "string",
+                    "description": "EXACT CCMComplaintTypeName from RAG match e.g. Corrective Maintenance."
+                },
+                "division": {
+                    "type": "string",
+                    "description": "EXACT DivisionCode from RAG match e.g. PLM."
+                },
+                "priority": {
+                    "type": "string",
+                    "description": "EXACT PriorityName from RAG match e.g. P2 High."
                 }
             },
-            "required": ["customer_phone", "issue_type", "priority", "building", "floor"]
+            "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
         }
     },
     {
         "name": "get_ticket_status",
-        "description": "Get the latest active ticket status for the caller. Use this when they ask about their complaint or request status.",
+        "description": "Get ticket status using complaint number. Use when caller asks about their complaint status.",
         "url": f"{BACKEND_URL}/webhook/get-ticket-status",
         "schema": {
             "type": "object",
             "properties": {
-                "customer_phone": {
+                "ticket_id": {
                     "type": "string",
-                    "description": "The caller's phone number used to look up their tickets."
+                    "description": "The complaint number provided by the caller e.g. AQM-191539-B3D9."
                 }
             },
-            "required": ["customer_phone"]
+            "required": ["ticket_id"]
         }
     },
     {
-    "name": "Query",
-    "description": "Use this for user questions about assets, BDM, PPM, and other general knowledge lookups.",
-    "url": f"{BACKEND_URL}/webhook/chat",
-    "schema": {
-        "type": "object",
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "The caller's exact question to send to the knowledge backend."
+        "name": "Query",
+        "description": "Use for knowledge questions about assets, PPM, BDM, work orders etc.",
+        "url": f"{BACKEND_URL}/webhook/chat",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The caller's exact question."
+                },
+                "user_name": {
+                    "type": "string",
+                    "dynamic_variable": "client_name"
+                },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "client_id"
+                },
+                "session_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
+                }
             },
-            "user_name": {
-                "type": "string",
-                "dynamic_variable": "client_name"
-            },
-            "user_id": {
-                "type": "string",
-                "dynamic_variable": "client_id"
-            },
-            "session_id": {
-                "type": "string",
-                "dynamic_variable": "conversation_id"
-            }
-        },
-        "required": ["query", "user_name", "user_id", "session_id"]
+            "required": ["query", "user_name", "user_id", "session_id"]
+        }
     }
-}
 ]
 
 
@@ -298,7 +309,9 @@ async def create_elevenlabs_agent(
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
-                        "conversation_id": ""
+                        "user_id": "",
+                        "conversation_id": "",
+                        "location_context": ""
                     }
                 }
             },
