@@ -525,6 +525,34 @@ function HomeContent() {
 
   const buildClientHeaders = useCallback(() => createUserHeader(userId), [userId]);
 
+  // ── Fetch FM credentials from backend using user_id from URL ──
+  useEffect(() => {
+    if (!userId || !BACKEND_URL) return;
+
+    const alreadyHasCreds = sessionStorage.getItem("fm_base_url");
+    if (alreadyHasCreds) return;
+
+    fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: {
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "true",
+      },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`User fetch failed: ${res.status}`);
+        return res.json();
+      })
+      .then((user) => {
+        if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
+        if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
+        if (user.user_id_header) sessionStorage.setItem("fm_userid_header", user.user_id_header);
+        console.log("✅ FM credentials loaded into sessionStorage from voice page");
+      })
+      .catch((err) => {
+        console.warn("❌ Failed to load FM credentials on voice page:", err);
+      });
+  }, [userId, BACKEND_URL]);
+
   useEffect(() => { agentIdRef.current = agentId; }, [agentId]);
 
   useEffect(() => {

@@ -27,12 +27,15 @@ class CreateTicketRequest(BaseModel):
     conversation_id: Optional[str] = None
 
     # Location — choice-based from complaintSelect
-    building: str
-    floor: str
-    spot: str
+    # Location — choice-based from complaintSelect
+    building: str = ""
+    locality: str = ""
+    floor: str = ""
+    spot: str = ""
 
     # Issue details — RAG matched from requestDetails
-    nature_of_complaint: Optional[str] = None     # RAG matched ComplaintNatureName
+    nature_of_complaint: Optional[str] = None    # Caller's free text description
+    matched_nature: Optional[str] = None         # EXACT FM ComplaintNatureName from RAG
     issue_type: Optional[str] = None              # DivisionName from RAG match
     complaint_type: Optional[str] = None          # CCMComplaintTypeName from RAG match
     division: Optional[str] = None                # DivisionCode from RAG match

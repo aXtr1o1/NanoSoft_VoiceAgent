@@ -94,6 +94,14 @@ TOOLS = [
                     "type": "string",
                     "description": "One-line issue description as spoken by the caller."
                 },
+                "locality": {
+                    "type": "string",
+                    "description": "MANDATORY. Exact locality value read from location_context under the confirmed building. Never pass empty string."
+                },
+                "matched_nature": {
+                    "type": "string",
+                    "description": "EXACT ComplaintNatureName from NATURE OF COMPLAINTS in location_context that best matches caller description. Never pass null or empty."
+                },
                 "issue_type": {
                     "type": "string",
                     "description": "EXACT DivisionName from RAG match in location_context e.g. Plumbing System."
@@ -111,7 +119,7 @@ TOOLS = [
                     "description": "EXACT PriorityName from RAG match e.g. P2 High."
                 }
             },
-            "required": ["caller_name", "caller_phone", "building", "floor", "spot", "nature_of_complaint"]
+            "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
         }
     },
     {
