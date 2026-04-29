@@ -51,6 +51,44 @@ async def webhook_create_ticket(
 )
     logger.info(f"[MODEL INPUT] Full request from model: {request.dict()}")
 
+    # ── Mandatory Field Validation — reject if agent skipped steps ────────────
+    missing = []
+    if not request.caller_phone or str(request.caller_phone).strip() == "":
+        missing.append("caller_phone")
+    if not request.caller_name or str(request.caller_name).strip() == "":
+        missing.append("caller_name")
+    if not request.building or str(request.building).strip() == "":
+        missing.append("building")
+    if not request.locality or str(request.locality).strip() == "":
+        missing.append("locality")
+    if not request.nature_of_complaint or str(request.nature_of_complaint).strip() == "":
+        missing.append("nature_of_complaint")
+    if not request.matched_nature or str(request.matched_nature).strip() == "":
+        missing.append("matched_nature")
+
+    if missing:
+        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — forcing model to re-collect")
+        return CreateTicketResponse(
+            success=False,
+            complaint_no=None,
+            sla_message="",
+            message=(
+                f"Ticket creation blocked. Missing fields: {', '.join(missing)}. "
+                f"You MUST restart the collection process and complete ALL of these steps verbally with the caller before trying again: "
+                f"STEP 1 — Ask the caller to describe the issue in one line. "
+                f"STEP 2 — Read ALL building names from location_context one by one and ask which building the caller is calling from. Wait for verbal confirmation. "
+                f"STEP 3 — If spots are listed under the confirmed building, ask for spot. Otherwise skip. "
+                f"STEP 4 — Confirm caller name and email verbally. Say: just to confirm your name is [name] and email is [email], is that correct? Wait for yes. "
+                f"STEP 5 — Ask: may I have your phone number so I can raise the ticket? Wait for caller to speak the number. "
+                f"STEP 6 — Ask: when would you prefer our team to visit? "
+                f"STEP 7 — Read full summary aloud and ask: shall I go ahead? Wait for verbal yes. "
+                f"STEP 8 — Only after verbal yes, call create_ticket again with all fields filled. "
+                f"Do NOT skip any step. Do NOT assume any value. Every field must be spoken by the caller in this call."
+            )
+        )
+
+    # ── Resolve User from header (user_id header sent by ElevenLabs) ──────────
+
     # ── Resolve User from header (user_id header sent by ElevenLabs) ──────────
     user_id_header = (
         http_request.headers.get("user_id") or

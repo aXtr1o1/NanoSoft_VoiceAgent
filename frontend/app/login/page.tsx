@@ -16,39 +16,44 @@ export default function LoginPage() {
       console.warn("Storage failed", err);
     }
 
-    // Fetch FM credentials from DB — non-blocking
+    // Fetch FM credentials from DB
     try {
       const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
-      console.log("BACKEND_URL:", BACKEND_URL);
-      console.log("Fetching user:", userId);
 
       if (BACKEND_URL && userId) {
         const res = await fetch(`${BACKEND_URL}/users/${userId}`, {
-        headers: { 
-          "Content-Type": "application/json",
-          "ngrok-skip-browser-warning": "true"
-        },
-      });
+          headers: { 
+            "Content-Type": "application/json",
+            "ngrok-skip-browser-warning": "true"
+          },
+        });
 
         if (res.ok) {
           const user = await res.json();
-          console.log("User fetched:", user);
+
+          // ✅ ALERT: Show exactly what was fetched
+          // alert(
+          //   `✅ FM Credentials Fetched Successfully!\n\n` +
+          //   `User ID     : ${userId}\n` +
+          //   `base_url    : ${user.base_url || "❌ MISSING"}\n` +
+          //   `jwt_token   : ${user.jwt_token ? user.jwt_token.slice(0, 40) + "..." : "❌ MISSING"}\n` +
+          //   `userid_hdr  : ${user.user_id_header || "❌ MISSING"}`
+          // );
+
           if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
           if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
           if (user.user_id_header) sessionStorage.setItem("fm_userid_header", user.user_id_header);
-          console.log("FM credentials stored in sessionStorage");
+
         } else {
-          console.warn("User fetch failed:", res.status);
+          alert(`❌ User fetch failed!\nStatus: ${res.status}\nUser ID: ${userId}\nBackend: ${BACKEND_URL}`);
         }
       } else {
-        console.warn("BACKEND_URL or userId is empty");
+        alert(`❌ Missing config!\nBACKEND_URL: ${BACKEND_URL || "EMPTY"}\nUser ID: ${userId || "EMPTY"}`);
       }
     } catch (err) {
-      // FM credentials fetch failed — not critical, fallback to .env
-      console.warn("FM credentials fetch failed:", err);
+      alert(`❌ Exception during FM credentials fetch!\nError: ${String(err)}`);
     }
 
-    // Always redirect regardless of FM credentials fetch result
     router.replace(`/?user_id=${encodeURIComponent(userId)}`);
   };
 

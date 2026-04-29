@@ -588,6 +588,34 @@ function HomeContent() {
 
   const buildClientHeaders = useCallback(() => createUserHeader(userId), [userId]);
 
+  // ── Fetch FM credentials from backend using user_id from URL ──
+  useEffect(() => {
+    if (!userId || !BACKEND_URL) return;
+
+    const alreadyHasCreds = sessionStorage.getItem("fm_base_url");
+    if (alreadyHasCreds) return;
+
+    fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: {
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "true",
+      },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`User fetch failed: ${res.status}`);
+        return res.json();
+      })
+      .then((user) => {
+        if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
+        if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
+        if (user.user_id_header) sessionStorage.setItem("fm_userid_header", user.user_id_header);
+        console.log("✅ FM credentials loaded into sessionStorage from voice page");
+      })
+      .catch((err) => {
+        console.warn("❌ Failed to load FM credentials on voice page:", err);
+      });
+  }, [userId, BACKEND_URL]);
+
   useEffect(() => { agentIdRef.current = agentId; }, [agentId]);
 
   useEffect(() => {
@@ -722,9 +750,34 @@ function HomeContent() {
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
           let locationContext = "";
-          if (subUserId) {
-            try {
-              const locRes = await fetch(
+
+// ── Ensure FM creds are available (handles direct URL access without login) ──
+let fmBaseUrl = sessionStorage.getItem("fm_base_url") || "";
+let fmJwtToken = sessionStorage.getItem("fm_jwt_token") || "";
+let fmUseridHeader = sessionStorage.getItem("fm_userid_header") || "";
+
+if (!fmBaseUrl && userId && BACKEND_URL) {
+  try {
+    const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+    });
+    if (userRes.ok) {
+      const user = await userRes.json();
+      fmBaseUrl = user.base_url || "";
+      fmJwtToken = user.jwt_token || "";
+      fmUseridHeader = user.user_id_header || "";
+      sessionStorage.setItem("fm_base_url", fmBaseUrl);
+      sessionStorage.setItem("fm_jwt_token", fmJwtToken);
+      sessionStorage.setItem("fm_userid_header", fmUseridHeader);
+    }
+  } catch (e) {
+    console.warn("Failed to fetch FM creds in startCall:", e);
+  }
+}
+
+if (subUserId) {
+  try {
+    const locRes = await fetch(
   `${BACKEND_URL}/webhook/get-locations`,
   {
     method: "POST",
@@ -734,9 +787,9 @@ function HomeContent() {
     },
     body: JSON.stringify({
   sub_user_id: subUserId,
-  fm_url: sessionStorage.getItem("fm_base_url") || process.env.NEXT_PUBLIC_FM_URL || "",
-  fm_auth_token: sessionStorage.getItem("fm_jwt_token") || process.env.NEXT_PUBLIC_FM_AUTH_TOKEN || "",
-  fm_userid_header: sessionStorage.getItem("fm_userid_header") || process.env.NEXT_PUBLIC_FM_USERID_HEADER || "",
+  fm_url: fmBaseUrl,
+  fm_auth_token: fmJwtToken,
+  fm_userid_header: fmUseridHeader,
 }),
   }
 );
