@@ -588,34 +588,7 @@ function HomeContent() {
 
   const buildClientHeaders = useCallback(() => createUserHeader(userId), [userId]);
 
-  // ── Fetch FM credentials from backend using user_id from URL ──
-  useEffect(() => {
-    if (!userId || !BACKEND_URL) return;
-
-    const alreadyHasCreds = sessionStorage.getItem("fm_base_url");
-    if (alreadyHasCreds) return;
-
-    fetch(`${BACKEND_URL}/users/${userId}`, {
-      headers: {
-        "Content-Type": "application/json",
-        "ngrok-skip-browser-warning": "true",
-      },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`User fetch failed: ${res.status}`);
-        return res.json();
-      })
-      .then((user) => {
-        if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
-        if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
-        if (user.user_id_header) sessionStorage.setItem("fm_userid_header", user.user_id_header);
-        console.log("✅ FM credentials loaded into sessionStorage from voice page");
-      })
-      .catch((err) => {
-        console.warn("❌ Failed to load FM credentials on voice page:", err);
-      });
-  }, [userId, BACKEND_URL]);
-
+  // ── Fetch FM credentials from backend using user_id from URL ── 
   useEffect(() => { agentIdRef.current = agentId; }, [agentId]);
 
   useEffect(() => {
@@ -744,19 +717,19 @@ function HomeContent() {
       const { Conversation } = await import("@11labs/client");
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       void attachMicMeter();
-
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      // removed duplicate getUserMedia call
 
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
           let locationContext = "";
 
 // ── Ensure FM creds are available (handles direct URL access without login) ──
-let fmBaseUrl = sessionStorage.getItem("fm_base_url") || "";
-let fmJwtToken = sessionStorage.getItem("fm_jwt_token") || "";
-let fmUseridHeader = sessionStorage.getItem("fm_userid_header") || "";
+// Always fetch fresh FM creds from DB — never rely on sessionStorage timing
+let fmBaseUrl = "";
+let fmJwtToken = "";
+let fmUseridHeader = "";
 
-if (!fmBaseUrl && userId && BACKEND_URL) {
+if (userId && BACKEND_URL) {
   try {
     const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
       headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
@@ -766,9 +739,8 @@ if (!fmBaseUrl && userId && BACKEND_URL) {
       fmBaseUrl = user.base_url || "";
       fmJwtToken = user.jwt_token || "";
       fmUseridHeader = user.user_id_header || "";
-      sessionStorage.setItem("fm_base_url", fmBaseUrl);
-      sessionStorage.setItem("fm_jwt_token", fmJwtToken);
-      sessionStorage.setItem("fm_userid_header", fmUseridHeader);
+    } else {
+      console.warn("FM creds fetch failed with status:", userRes.status);
     }
   } catch (e) {
     console.warn("Failed to fetch FM creds in startCall:", e);
