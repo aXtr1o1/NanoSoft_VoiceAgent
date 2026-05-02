@@ -832,113 +832,19 @@ function DashboardContent() {
     const t = localStorage.getItem('ns_theme');
     if (t === 'dark' || t === 'light') applyTheme(t as 'light' | 'dark');
     else applyTheme('dark');
-  }, []);
-
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-
-    let mounted = true;
-
-    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!mounted) return;
-        if (response.ok) {
-          console.log(`Backend connected: ${BACKEND_URL}`);
-        } else {
-          console.warn(`Backend returned an error: ${BACKEND_URL}`);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          console.warn(`Backend connection failed: ${BACKEND_URL}`);
-        }
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
-
-  useEffect(() => {
-    if (!userId) {
-      console.warn('user_id is missing from the URL');
-      return;
-    }
-
-    let mounted = true;
-
-    fetch(`${BACKEND_URL}/users/${userId}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Failed to load user');
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!mounted) return;
-        console.log(`User connected from backend: ${data.name || 'Unknown'} (${userId})`);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        console.warn(`User not found in backend for user_id: ${userId}`);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
-
+  }, []);  
   useEffect(() => {
     if (isLLMModalOpen && showModelList && searchRef.current) {
       searchRef.current.focus();
     }
   }, [isLLMModalOpen, showModelList]);
-
-
-
   useEffect(() => {
-    if (!userId) {
-      setDbAgents([]);
-      return;
-    }
-
-    let mounted = true;
-    setIsDbAgentsLoading(true);
-
-    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Failed to load agents");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!mounted) return;
-        const list = Array.isArray(data) ? (data as DbAgent[]) : [];
-        setDbAgents(list);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setDbAgents([]);
-        console.warn("Failed to fetch created agents from backend");
-      })
-      .finally(() => {
-        if (!mounted) return;
-        setIsDbAgentsLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
+  if (!userId || !BACKEND_URL) {
+    setDbAgents([]);
+    return;
+  }
+  // agents loaded via refreshAgentData — no duplicate fetch needed here
+}, [userId, BACKEND_URL]);
 
   const handleDeleteAgent = (agentId: string) => {
     setConfirmDeleteId(agentId);
