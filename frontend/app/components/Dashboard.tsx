@@ -86,33 +86,14 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     const fetchSessionCounts = async () => {
       setIsSyncing(true);
       try {
-        const endpoints = [
-          `${backendUrl}/conversations?user_id=${userId}`,
-          `${process.env.NEXT_PUBLIC_FALLBACK_BACKEND_URL || "http://localhost:8000"}/conversations?user_id=${userId}`
-        ];
+        const response = await fetch(`${backendUrl}/conversations?user_id=${userId}`, {
+          headers: {
+            "user-id": userId,
+            "ngrok-skip-browser-warning": "true",
+          },
+        });
 
-        let response: Response | null = null;
-        let lastError: any = null;
-
-        for (const url of endpoints) {
-          try {
-            const res = await fetch(url, {
-              headers: {
-                "user-id": userId,
-                "ngrok-skip-browser-warning": "true",
-              },
-            });
-            if (res.ok) {
-              response = res;
-              break;
-            }
-          } catch (e) {
-            lastError = e;
-            console.warn(`Fetch failed for ${url}, trying next...`);
-          }
-        }
-
-        if (!response) throw lastError || new Error("Failed to fetch sessions from all endpoints");
+        if (!response.ok) throw new Error(`Failed to fetch sessions: ${response.status}`);
 
         const data = await response.json();
         const list = Array.isArray(data) ? data : [];
@@ -135,7 +116,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     };
 
     fetchSessionCounts();
-    const interval = setInterval(fetchSessionCounts, 30000);
+    const interval = setInterval(fetchSessionCounts, 60000);
     return () => clearInterval(interval);
   }, [userId, backendUrl, refreshTrigger]);
 

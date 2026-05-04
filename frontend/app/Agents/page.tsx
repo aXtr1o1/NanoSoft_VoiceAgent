@@ -241,7 +241,11 @@ function AuraVisualizer({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const CSS_SIZE = 192;
+    const isMobile = typeof window !== "undefined" && window.innerWidth <= 480;
+    const CSS_SIZE = Math.min(
+    isMobile ? 148 : 192,
+    Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.32)
+  );
     const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
     canvas.style.width = `${CSS_SIZE}px`;
     canvas.style.height = `${CSS_SIZE}px`;
@@ -588,34 +592,7 @@ function HomeContent() {
 
   const buildClientHeaders = useCallback(() => createUserHeader(userId), [userId]);
 
-  // ── Fetch FM credentials from backend using user_id from URL ──
-  useEffect(() => {
-    if (!userId || !BACKEND_URL) return;
-
-    const alreadyHasCreds = sessionStorage.getItem("fm_base_url");
-    if (alreadyHasCreds) return;
-
-    fetch(`${BACKEND_URL}/users/${userId}`, {
-      headers: {
-        "Content-Type": "application/json",
-        "ngrok-skip-browser-warning": "true",
-      },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`User fetch failed: ${res.status}`);
-        return res.json();
-      })
-      .then((user) => {
-        if (user.base_url)       sessionStorage.setItem("fm_base_url", user.base_url);
-        if (user.jwt_token)      sessionStorage.setItem("fm_jwt_token", user.jwt_token);
-        if (user.user_id_header) sessionStorage.setItem("fm_userid_header", user.user_id_header);
-        console.log("✅ FM credentials loaded into sessionStorage from voice page");
-      })
-      .catch((err) => {
-        console.warn("❌ Failed to load FM credentials on voice page:", err);
-      });
-  }, [userId, BACKEND_URL]);
-
+  // ── Fetch FM credentials from backend using user_id from URL ── 
   useEffect(() => { agentIdRef.current = agentId; }, [agentId]);
 
   useEffect(() => {
@@ -744,19 +721,19 @@ function HomeContent() {
       const { Conversation } = await import("@11labs/client");
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       void attachMicMeter();
-
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      // removed duplicate getUserMedia call
 
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
           let locationContext = "";
 
 // ── Ensure FM creds are available (handles direct URL access without login) ──
-let fmBaseUrl = sessionStorage.getItem("fm_base_url") || "";
-let fmJwtToken = sessionStorage.getItem("fm_jwt_token") || "";
-let fmUseridHeader = sessionStorage.getItem("fm_userid_header") || "";
+// Always fetch fresh FM creds from DB — never rely on sessionStorage timing
+let fmBaseUrl = "";
+let fmJwtToken = "";
+let fmUseridHeader = "";
 
-if (!fmBaseUrl && userId && BACKEND_URL) {
+if (userId && BACKEND_URL) {
   try {
     const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
       headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
@@ -766,9 +743,8 @@ if (!fmBaseUrl && userId && BACKEND_URL) {
       fmBaseUrl = user.base_url || "";
       fmJwtToken = user.jwt_token || "";
       fmUseridHeader = user.user_id_header || "";
-      sessionStorage.setItem("fm_base_url", fmBaseUrl);
-      sessionStorage.setItem("fm_jwt_token", fmJwtToken);
-      sessionStorage.setItem("fm_userid_header", fmUseridHeader);
+    } else {
+      console.warn("FM creds fetch failed with status:", userRes.status);
     }
   } catch (e) {
     console.warn("Failed to fetch FM creds in startCall:", e);
@@ -937,9 +913,11 @@ if (subUserId) {
           position: relative;
           z-index: 1;
           height: 100vh;
+          height: 100dvh;
+          width: 100%;
           display: grid;
           grid-template-rows: auto 1fr auto;
-          padding: 36px 48px 32px;
+          padding: clamp(12px, 3vw, 36px) clamp(12px, 4vw, 48px) clamp(10px, 2.5vw, 32px);
         }
 
         /* Top bar */
@@ -947,11 +925,14 @@ if (subUserId) {
           display: flex;
           align-items: center;
           justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 10px;
         }
         .brand {
           display: flex;
           align-items: center;
           gap: 10px;
+          min-width: 0;
         }
         .brand-dot {
           width: 6px; height: 6px;
@@ -965,21 +946,28 @@ if (subUserId) {
           font-weight: 500;
           letter-spacing: 0.3em;
           color: var(--fg);
+          white-space: nowrap;
         }
         .brand-sep {
           width: 1px; height: 14px;
           background: rgba(255,255,255,0.15);
+          flex-shrink: 0;
         }
         .brand-agent {
           font-size: 11px;
           font-weight: 300;
           letter-spacing: 0.22em;
           color: var(--muted);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 160px;
         }
         .topbar-right {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 8px;
+          flex-wrap: nowrap;
         }
         .status-pill {
           display: flex;
@@ -1035,19 +1023,23 @@ if (subUserId) {
           cursor: pointer;
           transition: background 0.2s;
           text-transform: uppercase;
+          white-space: nowrap;
         }
         .end-btn:hover { background: rgba(255,255,255,0.09); }
 
         /* Centre */
-        .center {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 18px;
-        }
-        .agent-name {
-          font-size: clamp(2.8rem, 6.5vw, 5.2rem);
+                      .center {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: clamp(8px, 2vh, 18px);
+                padding: 0 16px;
+                min-height: 0;
+                overflow: hidden;
+              }
+                .agent-name {
+          font-size: clamp(1.4rem, 6vw, 3.5rem);
           font-weight: 800;
           letter-spacing: -0.025em;
           color: var(--fg);
@@ -1062,6 +1054,7 @@ if (subUserId) {
           text-transform: uppercase;
           text-align: center;
           max-width: 400px;
+          padding: 0 8px;
         }
         .error-banner {
           padding: 12px 20px;
@@ -1076,25 +1069,30 @@ if (subUserId) {
 
         /* Bottom bar */
         .bottombar {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px 8px;
+}
         .meta-strip {
-          display: flex;
-          align-items: center;
-          gap: 36px;
-          padding: 14px 36px;
-          border: 1px solid var(--border);
-          border-radius: 100px;
-          background: var(--surface);
-          backdrop-filter: blur(16px);
-        }
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 20px;
+  border: 1px solid var(--border);
+  border-radius: 100px;
+  background: var(--surface);
+  backdrop-filter: blur(16px);
+  width: 100%;
+  max-width: 480px;
+  justify-content: center;
+}
         .meta-item {
           display: flex;
           flex-direction: column;
           align-items: center;
           gap: 3px;
+          flex: 1;
         }
         .meta-value {
           font-size: 15px;
@@ -1113,6 +1111,7 @@ if (subUserId) {
           width: 1px;
           height: 26px;
           background: var(--border);
+          flex-shrink: 0;
         }
 
         .shimmer {
@@ -1131,6 +1130,68 @@ if (subUserId) {
           border-radius: 50%;
           border: 1px solid var(--border);
           animation: pip-pulse 1.5s ease-in-out infinite;
+        }
+
+        /* ── Mobile: 480px and below ── */
+        @media (max-width: 480px) {
+          html, body { overflow: hidden; position: fixed; width: 100%; }
+
+          .page {
+            padding: 20px 16px 16px;
+            height: 100dvh;
+          }
+
+          .brand-agent { max-width: 100px; }
+          .brand-sep { display: none; }
+
+          .status-pill { padding: 5px 10px; }
+          .status-label { display: none; }
+
+          .timer-badge {
+            font-size: 11px;
+            padding: 4px 10px;
+          }
+
+          .end-btn {
+            font-size: 9px;
+            padding: 6px 10px;
+            letter-spacing: 0.12em;
+          }
+
+          .center { gap: 12px; }
+
+          .agent-name {
+            font-size: clamp(1.6rem, 9vw, 2.8rem);
+          }
+
+          .agent-desc {
+            font-size: 9px;
+            letter-spacing: 0.15em;
+          }
+
+          .meta-strip {
+            gap: 10px;
+            padding: 10px 16px;
+            border-radius: 20px;
+          }
+
+          .meta-value { font-size: 12px; }
+          .meta-key   { font-size: 8px; letter-spacing: 0.14em; }
+          .meta-divider { height: 20px; }
+        }
+
+        /* ── Tablet: 481px – 768px ── */
+        @media (min-width: 481px) and (max-width: 768px) {
+          .page { padding: 24px 28px 22px; }
+          .brand-agent { max-width: 130px; }
+          .agent-name { font-size: clamp(2.2rem, 7vw, 3.8rem); }
+          .meta-strip { gap: 24px; padding: 12px 28px; }
+        }
+
+        /* ── Large desktop: 1280px+ ── */
+        @media (min-width: 1280px) {
+          .page { padding: 40px 64px 36px; }
+          .meta-strip { gap: 48px; padding: 16px 48px; max-width: 600px; }
         }
       `}</style>
 

@@ -40,10 +40,7 @@ export default function Login({ onLogin }: LoginProps) {
       let usedBackend = "";
 
       const primary = normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
-      const fallback = normalizeBaseUrl(process.env.NEXT_PUBLIC_FALLBACK_BACKEND_URL || "");
-      const candidates = [] as string[];
-      if (primary) candidates.push(primary);
-      if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
+      const candidates = [primary].filter(Boolean);
 
       for (const base of candidates) {
         try {
@@ -85,20 +82,6 @@ export default function Login({ onLogin }: LoginProps) {
             "user-id": effectiveUserId,
             "ngrok-skip-browser-warning": "true",
           };
-
-          (async () => {
-            try {
-              const base = usedBackend || normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
-              if (base && effectiveUserId) {
-                await fetch(`${base}/users/${encodeURIComponent(effectiveUserId)}`, {
-                  method: "GET",
-                  headers,
-                });
-              }
-            } catch {
-              // ignore
-            }
-          })();
         } catch {
           // ignore storage errors
         }
