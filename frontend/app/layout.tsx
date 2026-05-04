@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./responsive/responsive.css";
 
 export const metadata: Metadata = {
   title: "NANOSOFT — Voice Agent",

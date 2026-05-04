@@ -17,6 +17,7 @@ type DashboardProps = {
   userId: string;
   backendUrl: string;
   onDeleteAgent?: (agentId: string) => void;
+  refreshTrigger?: number;
 };
 
 function DotsIcon() {
@@ -68,7 +69,7 @@ function formatDate(value: string): string {
   });
 }
 
-export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, showOnlyTable = false }: DashboardProps & { showOnlyTable?: boolean }) {
+export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
   const [conversations, setConversations] = useState<any[]>([]);
   const [sessionCounts, setSessionCounts] = useState<Record<string, number>>({});
   const [selectedTimeframe, setSelectedTimeframe] = useState("Daily");
@@ -136,7 +137,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     fetchSessionCounts();
     const interval = setInterval(fetchSessionCounts, 30000);
     return () => clearInterval(interval);
-  }, [userId, backendUrl]);
+  }, [userId, backendUrl, refreshTrigger]);
 
   // Auto-scroll chart to the end (Latest Week) on load
   useEffect(() => {
@@ -292,9 +293,6 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
 
   const getTimeframeData = () => {
     const now = new Date();
-    if (conversations.length === 0) {
-      return new Array(7).fill(0).map((_, i) => ({ count: 0, label: "" }));
-    }
 
     const filteredConversations = selectedAgentId === "all"
       ? conversations
@@ -655,14 +653,14 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   value={selectedAgentId}
                   onChange={(e) => setSelectedAgentId(e.target.value)}
                   style={{
-                    background: "rgba(var(--fg-rgb), 0.05)",
-                    border: "1px solid rgba(var(--fg-rgb), 0.1)",
-                    borderRadius: 20,
+                    background: "var(--surface)",
+                    border: "1px solid var(--border-2)",
+                    borderRadius: "999px",
                     color: "var(--fg)",
                     fontSize: 10,
                     fontWeight: 700,
                     paddingLeft: "14px",
-                    paddingRight: "14px",
+                    paddingRight: "30px",
                     paddingTop: "4px",
                     paddingBottom: "4px",
                     outline: "none",
@@ -678,6 +676,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     </option>
                   ))}
                 </select>
+                <div style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "var(--muted-2)", display: "flex" }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
 
               {/* Timeframe Dropdown */}
@@ -686,14 +689,14 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   value={selectedTimeframe}
                   onChange={(e) => setSelectedTimeframe(e.target.value)}
                   style={{
-                    background: "rgba(var(--fg-rgb), 0.05)",
-                    border: "1px solid rgba(var(--fg-rgb), 0.1)",
-                    borderRadius: 20,
+                    background: "var(--surface)",
+                    border: "1px solid var(--border-2)",
+                    borderRadius: "999px",
                     color: "var(--fg)",
                     fontSize: 10,
                     fontWeight: 700,
                     paddingLeft: "14px",
-                    paddingRight: "14px",
+                    paddingRight: "30px",
                     paddingTop: "4px",
                     paddingBottom: "4px",
                     outline: "none",
@@ -707,6 +710,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   <option value="Weekly">Weekly</option>
                   <option value="Monthly">Monthly</option>
                 </select>
+                <div style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "var(--muted-2)", display: "flex" }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
             </div>
           </div>
@@ -752,7 +760,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     return `C ${midX},${100 - arr[i - 1]} ${midX},${100 - v} ${currX},${100 - v}`;
                   }).join(" ")} L 100,100 Z`}
                   fill="url(#areaGradient)"
-                  style={{ transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)" }}
+                  style={{ transition: "opacity 0.6s ease" }}
                 />
 
                 {/* Bezier Line Path */}
@@ -770,7 +778,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   filter="url(#glow)"
-                  style={{ transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)", opacity: 0.7 }}
+                  style={{ transition: "opacity 0.6s ease", opacity: 0.7 }}
                 />
 
                 {hoverIdx !== null && (
@@ -818,7 +826,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     top: normalizedData[hoverIdx] > 70
                       ? (hoverPos.y * 0.8 + 25) // Show below
                       : (hoverPos.y * 0.8 - 55), // Show above
-                    transform: `translateX(-50%)`,
+                    transform: hoverIdx > normalizedData.length - 4 ? "translateX(-95%)" : hoverIdx < 3 ? "translateX(-5%)" : "translateX(-50%)",
                     background: "rgba(var(--bg-rgb), 0.9)",
                     backdropFilter: "blur(12px)",
                     border: "1px solid var(--border-2)",
@@ -840,7 +848,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     position: "absolute",
                     bottom: normalizedData[hoverIdx] > 70 ? "auto" : -4,
                     top: normalizedData[hoverIdx] > 70 ? -4 : "auto",
-                    left: "50%",
+                    left: hoverIdx > normalizedData.length - 4 ? "90%" : hoverIdx < 3 ? "10%" : "50%",
                     transform: "translateX(-50%) rotate(45deg)",
                     width: 8,
                     height: 8,
