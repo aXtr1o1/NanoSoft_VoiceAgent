@@ -1,5 +1,9 @@
 # ============================================================
 # routers/webhook.py
+# CHANGES:
+#   - REMOVED: /get-customer endpoint (Customer table deleted)
+#   - UPDATED: /create-ticket — now async, fetches User for FM credentials
+#   - UPDATED: /get-ticket-status — uses ticket_id not phone
 # ============================================================
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,13 +13,13 @@ from uuid import UUID
 from database import get_db
 from models.user import User
 from schemas.webhook import (
-    GetCustomerRequest, GetCustomerResponse,
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
+    GetLocationsRequest,
 )
+from services.webhook_service import get_locations_for_user
 from services.webhook_service import (
-    get_customer_by_phone,
     create_ticket,
     get_ticket_status,
     run_chat_bridge,
@@ -29,28 +33,12 @@ router = APIRouter(
     tags=["Webhook — ElevenLabs Tool Calls"]
 )
 
-
-# ─── Tool 1: Get Customer by Phone ────────────────────────────────────────────
-
-@router.post(
-    "/get-customer",
-    response_model=GetCustomerResponse,
-)
-async def webhook_get_customer(
-    request: GetCustomerRequest,
-    db: Session = Depends(get_db)
-):
-    logger.info(f"[TOOL CALL] get_customer_by_phone | phone={request.phone}")
-    try:
-        result = get_customer_by_phone(request, db)
-        logger.info(f"[TOOL RESULT] customer_exists={result.exists} | name={result.name}")
-        return result
-    except Exception as e:
-        logger.error(f"[TOOL ERROR] get_customer_by_phone failed | error={str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch customer: {str(e)}")
+# ─── In-memory store for end call signals ─────────────────────────────────────
+end_call_signals: dict = {}
+active_sessions: dict = {}  # user_id → conversation_id
 
 
-# ─── Tool 2: Create Ticket ────────────────────────────────────────────────────
+# ─── Tool 1: Create Ticket ────────────────────────────────────────────────────
 
 @router.post(
     "/create-ticket",
@@ -58,22 +46,92 @@ async def webhook_get_customer(
 )
 async def webhook_create_ticket(
     request: CreateTicketRequest,
+    http_request: Request,
     db: Session = Depends(get_db)
 ):
     logger.info(
-        f"[TOOL CALL] create_ticket | phone={request.customer_phone} | "
-        f"issue={request.issue_type} | priority={request.priority}"
+    f"[TOOL CALL] create_ticket | caller_phone={request.caller_phone} | "
+    f"issue={request.issue_type} | priority={request.priority}"
+)
+    logger.info(f"[MODEL INPUT] Full request from model: {request.dict()}")
+
+    # ── Mandatory Field Validation — reject if agent skipped steps ────────────
+    missing = []
+    if not request.caller_phone or str(request.caller_phone).strip() == "":
+        missing.append("caller_phone")
+    if not request.caller_name or str(request.caller_name).strip() == "":
+        missing.append("caller_name")
+    if not request.building or str(request.building).strip() == "":
+        missing.append("building")
+    if not request.locality or str(request.locality).strip() == "":
+        missing.append("locality")
+    if not request.nature_of_complaint or str(request.nature_of_complaint).strip() == "":
+        missing.append("nature_of_complaint")
+    if not request.matched_nature or str(request.matched_nature).strip() == "":
+        missing.append("matched_nature")
+
+    if missing:
+        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — forcing model to re-collect")
+        return CreateTicketResponse(
+            success=False,
+            complaint_no=None,
+            sla_message="",
+            message=(
+                f"CRITICAL ERROR. TICKET REJECTED. Missing: {', '.join(missing)}. "
+                f"You attempted to create a ticket before completing all mandatory steps. "
+                f"You MUST STOP and say to the caller: I apologize, let me start over. "
+                f"Then RESTART the ENTIRE collection from the beginning: "
+                f"STEP 1 — Ask: Which building are you calling from? Read ALL building names from location_context one by one. WAIT for verbal confirmation. "
+                f"STEP 2 — If spots listed under confirmed building, ask for spot. Otherwise skip. "
+                f"STEP 3 — Say EXACTLY: Just to confirm your name is [name] and email is [email]. Is that correct? WAIT for YES. "
+                f"STEP 4 — Say: May I have your phone number? WAIT. Repeat it back. WAIT for YES. "
+                f"STEP 5 — Say: When would you prefer our team to visit? WAIT. "
+                f"STEP 6 — Read full summary. Ask: Shall I go ahead? WAIT for YES. "
+                f"STEP 7 — ONLY then call create_ticket with ALL fields. "
+                f"DO NOT proceed without completing every step in order."
+            )
+        )
+
+    # ── Resolve User from header (user_id header sent by ElevenLabs) ──────────
+
+    # ── Resolve User from header (user_id header sent by ElevenLabs) ──────────
+    user_id_header = (
+        http_request.headers.get("user_id") or
+        http_request.headers.get("x-user-id") or
+        request.user_id or
+        None
     )
+    user = None
+
+    if user_id_header:
+        try:
+            user_uuid = UUID(user_id_header)
+            user = db.query(User).filter(User.id == user_uuid).first()
+        except Exception:
+            user = db.query(User).filter(User.client_id == user_id_header).first()
+
+    if not user:
+        logger.warning(f"[TOOL ERROR] User not found by id — trying fallback | user_id_header={user_id_header}")
+        user = db.query(User).first()
+
+    if not user:
+        logger.error(f"[TOOL ERROR] No user found at all in DB")
+        raise HTTPException(status_code=404, detail="User not found. Cannot create ticket without FM credentials.")
+
+    if not user.base_url or not user.jwt_token:
+        logger.error(f"[TOOL ERROR] User has no FM credentials | user_id={user.id}")
+        raise HTTPException(status_code=400, detail="FM credentials not configured for this user.")
+
     try:
-        result = create_ticket(request, db)
-        logger.info(f"[TOOL RESULT] ticket_created={result.success} | ticket_id={result.ticket_id}")
+        result = await create_ticket(request, db, user)
+        logger.info(f"[TOOL RESULT] ticket_created={result.success} | complaint_no={result.complaint_no}")
         return result
     except Exception as e:
         logger.error(f"[TOOL ERROR] create_ticket failed | error={str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to create ticket: {str(e)}")
 
 
-# ─── Tool 3: Get Ticket Status ────────────────────────────────────────────────
+# ─── Tool 2: Get Ticket Status — by ticket_id (ComplaintNo) ──────────────────
 
 @router.post(
     "/get-ticket-status",
@@ -83,7 +141,7 @@ async def webhook_get_ticket_status(
     request: GetTicketStatusRequest,
     db: Session = Depends(get_db)
 ):
-    logger.info(f"[TOOL CALL] get_ticket_status | phone={request.customer_phone}")
+    logger.info(f"[TOOL CALL] get_ticket_status | ticket_id={request.ticket_id}")
     try:
         result = get_ticket_status(request, db)
         logger.info(f"[TOOL RESULT] found={result.found} | status={result.status}")
@@ -93,7 +151,7 @@ async def webhook_get_ticket_status(
         raise HTTPException(status_code=500, detail=f"Failed to fetch ticket status: {str(e)}")
 
 
-# ─── Tool 4: Chat Bridge (Query → Ask-AI backend) ─────────────────────────────
+# ─── Tool 3: Chat Bridge (Query → Ask-AI backend) ─────────────────────────────
 
 @router.post(
     "/chat",
@@ -114,48 +172,38 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
                 return text
         return None
 
-    # Log the full incoming body to see what ElevenLabs is actually sending
     logger.debug(f"FULL INCOMING BODY: {body.dict()}")
 
     headers = http_request.headers
-
-    # 1. Fetch search key from header, fallback to body user_id for DB lookup
     search_id = headers.get("user_id") or body.user_id or body.userId
     logger.debug(f"DEBUG: Search key for database: {search_id}")
 
     resolved_user_id = None
     resolved_name = None
-
     found_in_db = False
-    # 2. Database lookup using the found search_id
+
     if search_id:
         user = None
         try:
-            # Try UUID lookup first
             user_uuid = UUID(search_id)
             user = db.query(User).filter(User.id == user_uuid).first()
         except Exception:
             user = None
 
         if not user:
-            # Fallback to client_id lookup
             user = db.query(User).filter(User.client_id == str(search_id)).first()
 
         if user:
-            # 3. Fetch validated information from database
             resolved_user_id = user.client_id
             resolved_name = user.name
             found_in_db = True
             logger.debug(f"DB Identity Found | name={resolved_name} | client_id={resolved_user_id}")
 
-    # Fallback to body values ONLY if header/DB lookup failed
     if not resolved_user_id:
         resolved_user_id = body.user_id or body.userId
     if not resolved_name:
         resolved_name = body.user_name or body.userName or body.username
 
-    # If the user was NOT found in the DB, and we only have legacy fallbacks (guest/1),
-    # then we clean it for 8001 compatibility.
     if not found_in_db:
         if str(resolved_user_id) == "1" or (resolved_name and resolved_name.lower() == "guest"):
             logger.debug("Cleaning unknown legacy identity for 8001 compatibility.")
@@ -187,3 +235,131 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     except Exception as e:
         logger.error(f"[TOOL ERROR] chat_bridge failed: {e}")
         raise HTTPException(status_code=500, detail=f"Chat bridge failed: {str(e)}")
+
+
+# ─── Tool 4: Get Locations (complaintSelect + requestDetails) ─────────────────
+
+@router.post(
+    "/get-locations",
+    summary="Fetch FM locations and complaint details for a given sub_user_id",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_get_locations(request: GetLocationsRequest):
+    """
+    Called by the frontend BEFORE starting an ElevenLabs session.
+
+    Flow:
+      1. Frontend passes sub_user_id from URL param.
+      2. Calls POST /askmeapi/complaintSelect → buildings, floors, spots
+      3. Calls POST /askmeapi/requestDetails → complaint types, natures, divisions
+      4. Returns combined context string as dynamic variable for the agent.
+
+    If sub_user_id is missing or both API calls fail → returns empty location_context
+    so the agent falls back to asking the caller for location freely.
+    """
+    logger.info(f"[TOOL CALL] get_locations | sub_user_id={request.sub_user_id}")
+
+    if not request.sub_user_id or not request.sub_user_id.strip():
+        logger.warning("[GET LOCATIONS] sub_user_id is empty — returning empty context")
+        return {"location_context": ""}
+
+    try:
+        location_context = await get_locations_for_user(
+            sub_user_id=request.sub_user_id.strip(),
+            fm_url=request.fm_url,
+            fm_auth_token=request.fm_auth_token,
+            fm_userid_header=request.fm_userid_header,
+        )
+        logger.info(
+            f"[TOOL RESULT] get_locations | sub_user_id={request.sub_user_id} | "
+            f"context_length={len(location_context)}"
+        )
+        return {"location_context": location_context}
+
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] get_locations failed | sub_user_id={request.sub_user_id} | error={str(e)}")
+        return {"location_context": ""}
+    
+# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
+
+# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
+
+@router.post(
+    "/register-session",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def register_session(http_request: Request):
+    """
+    Called by the frontend right after onConnect fires.
+    Stores user_id → conversation_id so end_conversation can find it.
+    """
+    try:
+        body = await http_request.json()
+    except Exception:
+        body = {}
+    user_id = body.get("user_id", "")
+    conversation_id = body.get("conversation_id", "")
+    if user_id and conversation_id:
+        active_sessions[user_id] = conversation_id
+        logger.info(f"[SESSION] Registered | user_id={user_id} | conversation_id={conversation_id}")
+    return {"ok": True}
+
+
+@router.post(
+    "/end-conversation",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_end_conversation(http_request: Request):
+    """
+    Called by the ElevenLabs agent when it detects end-of-conversation intent.
+    Stores a signal so the frontend can poll and cut the WebSocket call cleanly.
+    end_call=True is also returned for Twilio/SIP compatibility.
+    """
+    try:
+        body = await http_request.json()
+    except Exception:
+        body = {}
+
+    reason = body.get("reason", "unknown")
+    conversation_id = body.get("conversation_id", "")
+    user_id = body.get("user_id", "")
+
+    # ✅ Fallback: resolve conversation_id from active_sessions using user_id
+    if not conversation_id and user_id:
+        conversation_id = active_sessions.get(user_id, "")
+        if conversation_id:
+            logger.info(f"[END SIGNAL] Resolved via user_id | user_id={user_id} | conversation_id={conversation_id}")
+
+    logger.info(
+        f"[TOOL CALL] end_conversation | "
+        f"reason={reason} | conversation_id={conversation_id}"
+    )
+
+    if conversation_id:
+        end_call_signals[conversation_id] = True
+        logger.info(f"[END SIGNAL] Stored | conversation_id={conversation_id}")
+    else:
+        logger.warning("[END SIGNAL] No conversation_id received — frontend poll will not fire")
+
+    return {
+        "result": "Thank you for calling. Have a great day! Goodbye.",
+        "end_call": True
+    }
+
+
+# ─── Poll Endpoint: Frontend checks this every second ─────────────────────────
+
+@router.get(
+    "/end-signal/{conversation_id}",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def get_end_signal(conversation_id: str):
+    """
+    Frontend polls this every 1 second during an active call.
+    Returns should_end=True once when agent has triggered end_conversation.
+    Signal is cleared after first read so it only fires once.
+    """
+    should_end = end_call_signals.pop(conversation_id, False)
+    if should_end:
+        logger.info(f"[END SIGNAL] Consumed by frontend | conversation_id={conversation_id}")
+    return {"should_end": should_end}

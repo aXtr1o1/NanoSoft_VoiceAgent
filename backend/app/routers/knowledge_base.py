@@ -12,6 +12,7 @@ from schemas.knowledge_base import KnowledgeBaseResponse
 from services.knowledge_base_service import (
     create_kb_from_text,
     create_kb_from_file,
+    create_kb_from_url,
     delete_kb_from_elevenlabs
 )
 from logger import get_logger
@@ -25,9 +26,10 @@ router = APIRouter(prefix="/knowledge-bases", tags=["Knowledge Base"])
 async def create_knowledge_base(
     user_id: UUID = Form(...),
     name: str = Form(...),
-    kb_type: str = Form(...),  # "text" or "file"
+    kb_type: str = Form(...),  # "text", "file", or "url"
     content: Optional[str] = Form(None),  # For text
     file: Optional[UploadFile] = File(None),  # For file upload
+    url: Optional[str] = Form(None),  # For URL
     db: Session = Depends(get_db)
 ):
     """
@@ -44,6 +46,11 @@ async def create_knowledge_base(
     - name = your KB name
     - content = (leave empty)
     - file = upload your PDF/file
+    
+    **For URL KB:**
+    - kb_type = "url"
+    - name = your KB name
+    - url = the webpage URL to scrape
     """
     logger.info(f"Creating KB | user_id={user_id} | name={name} | type={kb_type}")
     
@@ -62,8 +69,8 @@ async def create_knowledge_base(
         raise HTTPException(status_code=404, detail="User not found")
     
     # Validate kb_type
-    if kb_type not in ["text", "file"]:
-        raise HTTPException(status_code=400, detail="kb_type must be 'text' or 'file'")
+    if kb_type not in ["text", "file", "url"]:
+        raise HTTPException(status_code=400, detail="kb_type must be 'text', 'file', or 'url'")
     
     # Create KB on ElevenLabs
     try:
@@ -95,6 +102,12 @@ async def create_knowledge_base(
                 if os.path.exists(temp_path):
                     os.remove(temp_path)
                     logger.debug(f"Temp file deleted | path={temp_path}")
+        
+        elif kb_type == "url":
+            if not url:
+                raise HTTPException(status_code=400, detail="URL required for url KB")
+            logger.info(f"Creating URL KB | name={name} | url={url}")
+            kb_id = await create_kb_from_url(name, url)
     
     except HTTPException:
         raise

@@ -58,7 +58,7 @@ export default function Logs({ userId, backendUrl, agents }: { userId: string; b
 
         // 2. Fetch details for each conversation to get data collection
         const detailsList = await Promise.all(
-          convList.slice(0, 50).map(async (c: any) => {
+          convList.slice(0, 10).map(async (c: any) => {
             try {
               const detailRes = await fetch(`${backendUrl}/conversations/${c.id}?user_id=${userId}`, {
                 headers: createUserHeader(userId)

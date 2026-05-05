@@ -40,6 +40,32 @@ interface SaveLogResult {
   dataFile?: string;
 }
 
+function hexToRgb01(hex: string): [number, number, number] {
+  const h = (hex || "").trim().replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.05, 0.92, 1.0];
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  return [r, g, b];
+}
+
+function normalizePalette(input: unknown, fallback: [string, string, string]): [string, string, string] {
+  if (Array.isArray(input)) {
+    const a = String(input[0] ?? "").trim();
+    const b = String(input[1] ?? "").trim();
+    const c = String(input[2] ?? "").trim();
+    const ok = (s: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(s);
+    const out: [string, string, string] = [
+      ok(a) ? a : fallback[0],
+      ok(b) ? b : fallback[1],
+      ok(c) ? c : fallback[2],
+    ];
+    return out;
+  }
+  return fallback;
+}
+
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60).toString().padStart(2, "0");
   const s = (seconds % 60).toString().padStart(2, "0");
@@ -63,6 +89,12 @@ const AURA_FRAG = `
   uniform float uIntensity;
   uniform float uMorph;
   uniform float uTalker;   // 0.0 = agent, 1.0 = user
+  uniform vec3  uAgent0;
+  uniform vec3  uAgent1;
+  uniform vec3  uAgent2;
+  uniform vec3  uUser0;
+  uniform vec3  uUser1;
+  uniform vec3  uUser2;
 
   #define TAU 6.28318530718
 
@@ -86,28 +118,29 @@ const AURA_FRAG = `
 
   vec3 ringColour(float angle, float t, float phase) {
     float h = fract((angle / TAU) + t * 0.018 + phase);
-    // Agent palette (cool)
-    vec3 cyan    = vec3(0.05, 0.92, 1.00);
-    vec3 violet  = vec3(0.60, 0.20, 1.00);
-    vec3 magenta = vec3(1.00, 0.10, 0.70);
-    // User palette (warm)
-    vec3 gold    = vec3(1.00, 0.78, 0.18);
-    vec3 ember   = vec3(1.00, 0.34, 0.26);
-    vec3 rose    = vec3(1.00, 0.16, 0.58);
     vec3 white   = vec3(0.85, 0.75, 1.00);
 
-    vec3 agentC = cyan;
-    agentC = mix(agentC, violet,  smoothstep(0.20, 0.50, h));
-    agentC = mix(agentC, magenta, smoothstep(0.50, 0.75, h));
-    agentC = mix(agentC, cyan,    smoothstep(0.75, 1.00, h));
+    // Multi-stop palettes (agent + user).
+    vec3 agentA = uAgent0;
+    vec3 agentB = uAgent1;
+    vec3 agentC = uAgent2;
 
-    vec3 userC = gold;
-    userC = mix(userC, ember, smoothstep(0.20, 0.55, h));
-    userC = mix(userC, rose,  smoothstep(0.55, 0.82, h));
-    userC = mix(userC, gold,  smoothstep(0.82, 1.00, h));
+    vec3 userA = uUser0;
+    vec3 userB = uUser1;
+    vec3 userC = uUser2;
+
+    vec3 aCol = agentA;
+    aCol = mix(aCol, agentB, smoothstep(0.20, 0.55, h));
+    aCol = mix(aCol, agentC, smoothstep(0.55, 0.82, h));
+    aCol = mix(aCol, agentA, smoothstep(0.82, 1.00, h));
+
+    vec3 uCol = userA;
+    uCol = mix(uCol, userB, smoothstep(0.20, 0.55, h));
+    uCol = mix(uCol, userC, smoothstep(0.55, 0.82, h));
+    uCol = mix(uCol, userA, smoothstep(0.82, 1.00, h));
 
     float talk = clamp(uTalker, 0.0, 1.0);
-    vec3 c = mix(agentC, userC, talk);
+    vec3 c = mix(aCol, uCol, talk);
     float bright = pow(sin(angle * 2.0 + t * 0.25 + phase * TAU) * 0.5 + 0.5, 3.0);
     c = mix(c, white, bright * 0.35 * uIntensity);
     return c;
@@ -161,10 +194,14 @@ function AuraVisualizer({
   status,
   userAudioLevel,
   agentAudioLevel,
+  agentPaletteRgb,
+  userPaletteRgb,
 }: {
   status: CallStatus;
   userAudioLevel: number;
   agentAudioLevel: number;
+  agentPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
+  userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef    = useRef<number>(0);
@@ -185,6 +222,11 @@ function AuraVisualizer({
   const liveMorph       = useRef(0.35);
   const liveSpeed       = useRef(0.18);
   const liveTalker      = useRef(0.0);
+  const agentPalRef     = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(agentPaletteRgb);
+  const userPalRef      = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(userPaletteRgb);
+
+  useEffect(() => { agentPalRef.current = agentPaletteRgb; }, [agentPaletteRgb]);
+  useEffect(() => { userPalRef.current = userPaletteRgb; }, [userPaletteRgb]);
 
   // Audio-reactive: expansion + spin comes from real amplitude (no sudden "mode jump").
   const audio = isAgentSpeaking ? agentAudioLevel : isUserSpeaking ? userAudioLevel : 0;
@@ -199,7 +241,11 @@ function AuraVisualizer({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const CSS_SIZE = 192;
+    const isMobile = typeof window !== "undefined" && window.innerWidth <= 480;
+    const CSS_SIZE = Math.min(
+    isMobile ? 148 : 192,
+    Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.32)
+  );
     const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
     canvas.style.width = `${CSS_SIZE}px`;
     canvas.style.height = `${CSS_SIZE}px`;
@@ -247,6 +293,12 @@ function AuraVisualizer({
       gl.uniform1f(u("uIntensity"),  liveIntensity.current);
       gl.uniform1f(u("uMorph"),      liveMorph.current);
       gl.uniform1f(u("uTalker"),     liveTalker.current);
+      gl.uniform3f(u("uAgent0"), agentPalRef.current[0][0], agentPalRef.current[0][1], agentPalRef.current[0][2]);
+      gl.uniform3f(u("uAgent1"), agentPalRef.current[1][0], agentPalRef.current[1][1], agentPalRef.current[1][2]);
+      gl.uniform3f(u("uAgent2"), agentPalRef.current[2][0], agentPalRef.current[2][1], agentPalRef.current[2][2]);
+      gl.uniform3f(u("uUser0"),  userPalRef.current[0][0],  userPalRef.current[0][1],  userPalRef.current[0][2]);
+      gl.uniform3f(u("uUser1"),  userPalRef.current[1][0],  userPalRef.current[1][1],  userPalRef.current[1][2]);
+      gl.uniform3f(u("uUser2"),  userPalRef.current[2][0],  userPalRef.current[2][1],  userPalRef.current[2][2]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       rafRef.current = requestAnimationFrame(render);
     }
@@ -265,12 +317,16 @@ function GlowRing({
   disabled,
   userAudioLevel,
   agentAudioLevel,
+  agentPaletteRgb,
+  userPaletteRgb,
 }: {
   status: CallStatus;
   onClick: () => void;
   disabled?: boolean;
   userAudioLevel: number;
   agentAudioLevel: number;
+  agentPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
+  userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
   const isActive        = ["active","agent_speaking","user_speaking"].includes(status);
   const isAgentSpeaking = status === "agent_speaking";
@@ -311,7 +367,13 @@ function GlowRing({
         whileHover={{ scale: disabled ? 1 : 1.04 }}
         whileTap={{ scale: disabled ? 1 : 0.96 }}
       >
-        <AuraVisualizer status={status} userAudioLevel={userAudioLevel} agentAudioLevel={agentAudioLevel} />
+        <AuraVisualizer
+          status={status}
+          userAudioLevel={userAudioLevel}
+          agentAudioLevel={agentAudioLevel}
+          agentPaletteRgb={agentPaletteRgb}
+          userPaletteRgb={userPaletteRgb}
+        />
         <div style={{
           position: "absolute", top: "50%", left: "50%",
           transform: "translate(-50%,-50%)",
@@ -378,10 +440,16 @@ function HomeContent() {
     searchParams.get("user_id") ||
     (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
     "";
+  const subUserId = searchParams.get("sub_user_id") || "";
 
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentError, setAgentError] = useState("");
+  // undefined = not resolved yet (prevents flash of default theme)
+  // null      = resolved but no theme saved
+  // IMPORTANT: don't read localStorage during render (causes hydration mismatch).
+  // We hydrate from localStorage inside an effect after hydration.
+  const [uiTheme, setUiTheme] = useState<any>(undefined);
   const [status, setStatus] = useState<CallStatus>("idle");
   const [statusText, setStatusText] = useState("STANDBY");
   const [duration, setDuration] = useState(0);
@@ -393,6 +461,7 @@ function HomeContent() {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const conversationIdRef = useRef("");
   const agentIdRef = useRef(agentId);
+  const endPollRef = useRef<NodeJS.Timeout | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -524,6 +593,7 @@ function HomeContent() {
 
   const buildClientHeaders = useCallback(() => createUserHeader(userId), [userId]);
 
+  // ── Fetch FM credentials from backend using user_id from URL ── 
   useEffect(() => { agentIdRef.current = agentId; }, [agentId]);
 
   useEffect(() => {
@@ -537,15 +607,29 @@ function HomeContent() {
       let remoteDescription = "";
       const rememberedName = typeof window !== "undefined" ? localStorage.getItem("ns_last_agent_name") || "" : "";
 
-      if (userId) {
+      // Theme is stored in OUR backend DB (not ElevenLabs). DB-only mode (no local fallback).
+      let resolvedTheme: any = null;
+      if (BACKEND_URL) {
         try {
-          const agentsRes = await fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, { headers: buildClientHeaders() });
-          if (agentsRes.ok) {
-            const agents = (await agentsRes.json()) as BackendAgent[];
-            const matched = Array.isArray(agents) ? agents.find((a) => a?.elevenlabs_agent_id === agentId) : null;
-            dbAgentName = matched?.name || "";
+          const themeUrl = `${BACKEND_URL}/agent-themes/public/${encodeURIComponent(agentId)}`;
+          console.log("[theme] fetching public theme", { themeUrl, agentId });
+          const res = await fetch(themeUrl, {
+            headers: {
+              // ngrok free domains often show a browser interstitial unless this header is present
+              "ngrok-skip-browser-warning": "true",
+            },
+          });
+          const text = await res.text().catch(() => "");
+          console.log("[theme] public theme response", { ok: res.ok, status: res.status, body: text });
+          if (res.ok) {
+            const data = (text ? JSON.parse(text) : {}) as { theme?: any };
+            resolvedTheme = data?.theme ?? null;
           }
-        } catch {}
+        } catch (e) {
+          console.error("[theme] public theme fetch failed", e);
+        }
+      } else {
+        console.log("[theme] BACKEND_URL is empty; cannot fetch theme");
       }
 
       if (API_KEY) {
@@ -563,11 +647,36 @@ function HomeContent() {
 
       if (!mounted) return;
       setAgentInfo({ name: dbAgentName || remoteAgentName || rememberedName || "VOICE AGENT", description: remoteDescription });
+      setUiTheme(resolvedTheme);
       setAgentLoading(false);
     })();
 
     return () => { mounted = false; };
   }, [agentId, API_KEY, BACKEND_URL, userId, buildClientHeaders]);
+
+  const isThemeResolved = uiTheme !== undefined;
+  const effectiveTheme = isThemeResolved ? uiTheme : null;
+
+  const themeUseDefault = effectiveTheme?.use_default !== false;
+  const bg = !themeUseDefault && effectiveTheme?.background?.type === "linear-gradient"
+    ? `linear-gradient(${effectiveTheme.background.angle ?? 135}deg, ${effectiveTheme.background.from ?? "#0b0d1a"}, ${effectiveTheme.background.to ?? "#2a0c3d"})`
+    : "";
+  const logoDataUrl = !themeUseDefault ? (effectiveTheme?.logo_data_url || "") : "";
+
+  // Multi-color palettes (3 stops) for agent + user.
+  // Backwards compatible: if only agent_color/user_color are stored, we build a palette from them.
+  const fallbackAgent: [string, string, string] = ["#0df0ff", "#9933ff", "#ff1aa0"];
+  const fallbackUser:  [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
+  const legacyAgent = !themeUseDefault ? (effectiveTheme?.orb?.agent_color || "") : "";
+  const legacyUser  = !themeUseDefault ? (effectiveTheme?.orb?.user_color  || "") : "";
+  const agentPaletteHex = !themeUseDefault
+    ? normalizePalette(effectiveTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string,string,string] : fallbackAgent))
+    : fallbackAgent;
+  const userPaletteHex = !themeUseDefault
+    ? normalizePalette(effectiveTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string,string,string] : fallbackUser))
+    : fallbackUser;
+  const agentPaletteRgb = agentPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
+  const userPaletteRgb  = userPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
 
   useEffect(() => {
     const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
@@ -613,21 +722,94 @@ function HomeContent() {
       const { Conversation } = await import("@11labs/client");
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       void attachMicMeter();
+      // removed duplicate getUserMedia call
 
-      const conversation = await Conversation.startSession({
-        agentId,
-        connectionType: "websocket",
-        userId,
-        dynamicVariables: { user_id: userId || "", client_id: userId || "", client_name: "User", conversation_id: "" },
-        onConnect: ({ conversationId: cId }) => {
-          conversationIdRef.current = cId;
-          setConversationId(cId);
-          setStatus("active");
-          setStatusText("CONNECTED");
-          // Best-effort attach to agent playback element for audio-reactive visuals.
-          observeForAgentAudio();
-        },
+      // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
+      // Fetch location context if sub_user_id is present
+          let locationContext = "";
+
+// ── Ensure FM creds are available (handles direct URL access without login) ──
+// Always fetch fresh FM creds from DB — never rely on sessionStorage timing
+let fmBaseUrl = "";
+let fmJwtToken = "";
+let fmUseridHeader = "";
+
+if (userId && BACKEND_URL) {
+  try {
+    const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
+      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+    });
+    if (userRes.ok) {
+      const user = await userRes.json();
+      fmBaseUrl = user.base_url || "";
+      fmJwtToken = user.jwt_token || "";
+      fmUseridHeader = user.user_id_header || "";
+    } else {
+      console.warn("FM creds fetch failed with status:", userRes.status);
+    }
+  } catch (e) {
+    console.warn("Failed to fetch FM creds in startCall:", e);
+  }
+}
+
+if (subUserId) {
+  try {
+    const locRes = await fetch(
+  `${BACKEND_URL}/webhook/get-locations`,
+  {
+    method: "POST",
+    headers: {
+      ...buildClientHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+  sub_user_id: subUserId,
+  fm_url: fmBaseUrl,
+  fm_auth_token: fmJwtToken,
+  fm_userid_header: fmUseridHeader,
+}),
+  }
+);
+              if (locRes.ok) {
+                const locData = await locRes.json();
+                locationContext = locData.location_context || "";
+              }
+            } catch (e) {
+              console.warn("Failed to fetch location context:", e);
+              locationContext = "";
+            }
+          }
+
+          const conversation = await Conversation.startSession({
+  agentId,
+  connectionType: "websocket",
+  userId: userId,
+  dynamicVariables: {
+    user_id: userId || "",
+    client_id: userId || "",
+    client_name: "User",
+    conversation_id: "",
+    location_context: locationContext,
+  },
+      onConnect: ({ conversationId: cId }) => {
+    conversationIdRef.current = cId;
+    setConversationId(cId);
+    setStatus("active");
+    setStatusText("CONNECTED");
+    observeForAgentAudio();
+    // ✅ Register session in backend so end_conversation can find conversation_id
+    if (userId && cId && BACKEND_URL) {
+      fetch(`${BACKEND_URL}/webhook/register-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+        body: JSON.stringify({ user_id: userId, conversation_id: cId }),
+      }).catch(() => {});
+    }
+    // Start polling for agent-triggered end signal
+    startEndPoll(cId);
+  },
         onDisconnect: async (details?: unknown) => {
+          stopEndPoll();
           void details;
           const convId = conversationIdRef.current;
           setStatus("ended");
@@ -662,19 +844,60 @@ function HomeContent() {
       });
 
       conversationRef.current = conversation;
+
+      // ✅ Patch conversation_id — onConnect may have fired before ref was set
+      const cId = conversationIdRef.current;
+      if (cId) {
+        try {
+          (conversationRef.current as any)?.setVariables?.({ conversation_id: cId });
+        } catch (e) {
+          console.warn("setVariables patch failed:", e);
+        }
+      }
     } catch (e: unknown) {
       const error = e instanceof Error ? e : new Error(String(e));
       setStatus("error");
       setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
-  }, [agentId, API_KEY, userId, downloadAllHistory, attachMicMeter, observeForAgentAudio]);
+  }, [agentId, API_KEY, userId, subUserId,downloadAllHistory, attachMicMeter, observeForAgentAudio]);
 
-  const endCall = useCallback(async () => {
-    if (conversationRef.current) {
-      await conversationRef.current.endSession();
-      conversationRef.current = null;
+  const stopEndPoll = useCallback(() => {
+  if (endPollRef.current) {
+    clearInterval(endPollRef.current);
+    endPollRef.current = null;
+  }
+}, []);
+
+const endCall = useCallback(async () => {
+  stopEndPoll();
+  if (conversationRef.current) {
+    await conversationRef.current.endSession();
+    conversationRef.current = null;
+  }
+}, [stopEndPoll]);
+
+const startEndPoll = useCallback((convId: string) => {
+  if (endPollRef.current) clearInterval(endPollRef.current);
+  endPollRef.current = setInterval(async () => {
+    if (!convId) return;
+    try {
+      const res = await fetch(
+        `${BACKEND_URL}/webhook/end-signal/${convId}`,
+        { headers: { "ngrok-skip-browser-warning": "true" } }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.should_end === true) {
+        stopEndPoll();
+        // ✅ Wait 3 seconds so agent finishes speaking closing line before disconnect
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        await endCall();
+      }
+    } catch {
+      // silent — polling failure should not crash the call
     }
-  }, []);
+  }, 1000);
+}, [BACKEND_URL, endCall, stopEndPoll]);
 
   const resetSession = useCallback(() => {
     setStatus("idle");
@@ -742,9 +965,11 @@ function HomeContent() {
           position: relative;
           z-index: 1;
           height: 100vh;
+          height: 100dvh;
+          width: 100%;
           display: grid;
           grid-template-rows: auto 1fr auto;
-          padding: 36px 48px 32px;
+          padding: clamp(12px, 3vw, 36px) clamp(12px, 4vw, 48px) clamp(10px, 2.5vw, 32px);
         }
 
         /* Top bar */
@@ -752,11 +977,14 @@ function HomeContent() {
           display: flex;
           align-items: center;
           justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 10px;
         }
         .brand {
           display: flex;
           align-items: center;
           gap: 10px;
+          min-width: 0;
         }
         .brand-dot {
           width: 6px; height: 6px;
@@ -770,21 +998,28 @@ function HomeContent() {
           font-weight: 500;
           letter-spacing: 0.3em;
           color: var(--fg);
+          white-space: nowrap;
         }
         .brand-sep {
           width: 1px; height: 14px;
           background: rgba(255,255,255,0.15);
+          flex-shrink: 0;
         }
         .brand-agent {
           font-size: 11px;
           font-weight: 300;
           letter-spacing: 0.22em;
           color: var(--muted);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 160px;
         }
         .topbar-right {
           display: flex;
           align-items: center;
-          gap: 16px;
+          gap: 8px;
+          flex-wrap: nowrap;
         }
         .status-pill {
           display: flex;
@@ -840,19 +1075,23 @@ function HomeContent() {
           cursor: pointer;
           transition: background 0.2s;
           text-transform: uppercase;
+          white-space: nowrap;
         }
         .end-btn:hover { background: rgba(255,255,255,0.09); }
 
         /* Centre */
-        .center {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 18px;
-        }
-        .agent-name {
-          font-size: clamp(2.8rem, 6.5vw, 5.2rem);
+                      .center {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: clamp(8px, 2vh, 18px);
+                padding: 0 16px;
+                min-height: 0;
+                overflow: hidden;
+              }
+                .agent-name {
+          font-size: clamp(1.4rem, 6vw, 3.5rem);
           font-weight: 800;
           letter-spacing: -0.025em;
           color: var(--fg);
@@ -867,6 +1106,7 @@ function HomeContent() {
           text-transform: uppercase;
           text-align: center;
           max-width: 400px;
+          padding: 0 8px;
         }
         .error-banner {
           padding: 12px 20px;
@@ -881,25 +1121,30 @@ function HomeContent() {
 
         /* Bottom bar */
         .bottombar {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px 8px;
+}
         .meta-strip {
-          display: flex;
-          align-items: center;
-          gap: 36px;
-          padding: 14px 36px;
-          border: 1px solid var(--border);
-          border-radius: 100px;
-          background: var(--surface);
-          backdrop-filter: blur(16px);
-        }
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 20px;
+  border: 1px solid var(--border);
+  border-radius: 100px;
+  background: var(--surface);
+  backdrop-filter: blur(16px);
+  width: 100%;
+  max-width: 480px;
+  justify-content: center;
+}
         .meta-item {
           display: flex;
           flex-direction: column;
           align-items: center;
           gap: 3px;
+          flex: 1;
         }
         .meta-value {
           font-size: 15px;
@@ -918,6 +1163,7 @@ function HomeContent() {
           width: 1px;
           height: 26px;
           background: var(--border);
+          flex-shrink: 0;
         }
 
         .shimmer {
@@ -937,21 +1183,127 @@ function HomeContent() {
           border: 1px solid var(--border);
           animation: pip-pulse 1.5s ease-in-out infinite;
         }
+
+        /* ── Mobile: 480px and below ── */
+        @media (max-width: 480px) {
+          html, body { overflow: hidden; position: fixed; width: 100%; }
+
+          .page {
+            padding: 20px 16px 16px;
+            height: 100dvh;
+          }
+
+          .brand-agent { max-width: 100px; }
+          .brand-sep { display: none; }
+
+          .status-pill { padding: 5px 10px; }
+          .status-label { display: none; }
+
+          .timer-badge {
+            font-size: 11px;
+            padding: 4px 10px;
+          }
+
+          .end-btn {
+            font-size: 9px;
+            padding: 6px 10px;
+            letter-spacing: 0.12em;
+          }
+
+          .center { gap: 12px; }
+
+          .agent-name {
+            font-size: clamp(1.6rem, 9vw, 2.8rem);
+          }
+
+          .agent-desc {
+            font-size: 9px;
+            letter-spacing: 0.15em;
+          }
+
+          .meta-strip {
+            gap: 10px;
+            padding: 10px 16px;
+            border-radius: 20px;
+          }
+
+          .meta-value { font-size: 12px; }
+          .meta-key   { font-size: 8px; letter-spacing: 0.14em; }
+          .meta-divider { height: 20px; }
+        }
+
+        /* ── Tablet: 481px – 768px ── */
+        @media (min-width: 481px) and (max-width: 768px) {
+          .page { padding: 24px 28px 22px; }
+          .brand-agent { max-width: 130px; }
+          .agent-name { font-size: clamp(2.2rem, 7vw, 3.8rem); }
+          .meta-strip { gap: 24px; padding: 12px 28px; }
+        }
+
+        /* ── Large desktop: 1280px+ ── */
+        @media (min-width: 1280px) {
+          .page { padding: 40px 64px 36px; }
+          .meta-strip { gap: 48px; padding: 16px 48px; max-width: 600px; }
+        }
       `}</style>
 
       {/* Uniform grain overlay — covers every pixel identically */}
       <div className="grain" aria-hidden="true" />
 
-      {/* Background glows */}
-      <div className="bg-glow bg-glow-1" />
-      <div className="bg-glow bg-glow-2" />
+      {!isThemeResolved ? (
+        <div style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#070810",
+          color: "rgba(240,237,232,0.75)",
+          fontFamily: "system-ui, sans-serif",
+          letterSpacing: "0.18em",
+          fontSize: 12,
+          textTransform: "uppercase",
+        }}>
+          Loading agent…
+        </div>
+      ) : (
+        <>
+          {/* Optional custom background (per-agent theme) */}
+          {bg && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: "fixed",
+                inset: 0,
+                zIndex: 0,
+                background: bg,
+              }}
+            />
+          )}
 
-      <div className="page">
+          {/* Background glows */}
+          <div className="bg-glow bg-glow-1" />
+          <div className="bg-glow bg-glow-2" />
+
+          <div className="page">
 
         {/* ── Top bar (replaces fixed header) ── */}
         <div className="topbar">
           <div className="brand">
-            <div className="brand-dot" />
+            {logoDataUrl ? (
+              <img
+                src={logoDataUrl}
+                alt="logo"
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 6,
+                  objectFit: "cover",
+                  border: "1px solid rgba(255,255,255,0.16)",
+                }}
+              />
+            ) : (
+              <div className="brand-dot" />
+            )}
             <span className="brand-text">NANOSOFT</span>
             <div className="brand-sep" />
             <span className="brand-agent">
@@ -1023,6 +1375,8 @@ function HomeContent() {
             disabled={agentLoading || (status === "idle" && (!!agentError || !agentInfo))}
             userAudioLevel={userAudioLevel}
             agentAudioLevel={agentAudioLevel}
+            agentPaletteRgb={agentPaletteRgb}
+            userPaletteRgb={userPaletteRgb}
           />
         </div>
 
@@ -1034,13 +1388,6 @@ function HomeContent() {
             <div className="meta-item">
               <span className="meta-value">{formatDuration(duration)}</span>
               <span className="meta-key">Duration</span>
-            </div>
-            <div className="meta-divider" />
-            <div className="meta-item">
-              <span className="meta-value" style={{ fontSize: 11, letterSpacing: "0.05em" }}>
-                {conversationId ? `${conversationId.slice(0,8)}…` : "—"}
-              </span>
-              <span className="meta-key">Session ID</span>
             </div>
             <div className="meta-divider" />
             <div className="meta-item">
@@ -1056,7 +1403,9 @@ function HomeContent() {
           </motion.div>
         </div>
 
-      </div>
+          </div>
+        </>
+      )}
     </>
   );
 }

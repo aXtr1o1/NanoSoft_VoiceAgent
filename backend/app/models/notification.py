@@ -11,7 +11,7 @@ class Notification(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     # Link
-    ticket_id = Column(UUID(as_uuid=True), ForeignKey("tickets.id"), nullable=False, index=True)
+    ticket_id = Column(String, ForeignKey("tickets.id"), nullable=False, index=True)
 
     # Recipient
     recipient_type = Column(String, nullable=False)   # "Customer"

@@ -46,9 +46,279 @@ type DbAgent = {
   user_id: string;
   elevenlabs_agent_id: string;
   name: string;
+  ui_theme?: any;
   created_at: string;
   updated_at: string;
 };
+
+function hexToRgb01(hex: string): [number, number, number] {
+  const h = (hex || "").trim().replace("#", "");
+  const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.05, 0.92, 1.0];
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  return [r, g, b];
+}
+
+const MINI_AURA_VERT = `
+  attribute vec2 a_position;
+  void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
+`;
+
+const MINI_AURA_FRAG = `
+  precision highp float;
+  #extension GL_OES_standard_derivatives : enable
+  uniform float iTime;
+  uniform vec2  iResolution;
+  uniform vec3  uAgent0;
+  uniform vec3  uAgent1;
+  uniform vec3  uAgent2;
+  uniform vec3  uUser0;
+  uniform vec3  uUser1;
+  uniform vec3  uUser2;
+  uniform float uTalker;   // 0.0 = agent, 1.0 = user
+
+  #define TAU 6.28318530718
+
+  float morphRadius(float angle, float t) {
+    float r = 0.340;
+    r += 0.030 * sin(3.0 * angle + t * 0.55);
+    r += 0.018 * sin(5.0 * angle - t * 0.38);
+    r += 0.012 * sin(7.0 * angle + t * 0.70);
+    r += 0.010 * cos(2.0 * angle - t * 0.28);
+    r += 0.020 * cos(4.0 * angle + t * 0.45);
+    return r;
+  }
+
+  float glow(float dist, float radius, float sharpness, float spread) {
+    float d = abs(dist - radius);
+    float aa = max(0.0005, fwidth(dist) * 1.25);
+    d = max(0.0, d - aa);
+    return exp(-d * sharpness) * spread;
+  }
+
+  vec3 ringColour(float angle, float t, float phase) {
+    float h = fract((angle / TAU) + t * 0.020 + phase);
+    vec3 white = vec3(0.85, 0.75, 1.00);
+
+    vec3 agentA = uAgent0;
+    vec3 agentB = uAgent1;
+    vec3 agentC = uAgent2;
+
+    vec3 userA = uUser0;
+    vec3 userB = uUser1;
+    vec3 userC = uUser2;
+
+    vec3 aCol = agentA;
+    aCol = mix(aCol, agentB, smoothstep(0.20, 0.55, h));
+    aCol = mix(aCol, agentC, smoothstep(0.55, 0.82, h));
+    aCol = mix(aCol, agentA, smoothstep(0.82, 1.00, h));
+
+    vec3 uCol = userA;
+    uCol = mix(uCol, userB, smoothstep(0.20, 0.55, h));
+    uCol = mix(uCol, userC, smoothstep(0.55, 0.82, h));
+    uCol = mix(uCol, userA, smoothstep(0.82, 1.00, h));
+
+    float talk = clamp(uTalker, 0.0, 1.0);
+    vec3 c = mix(aCol, uCol, talk);
+    float bright = pow(sin(angle * 2.0 + t * 0.26 + phase * TAU) * 0.5 + 0.5, 3.0);
+    c = mix(c, white, bright * 0.32);
+    return c;
+  }
+
+  void main() {
+    vec2 uv  = gl_FragCoord.xy / iResolution.xy;
+    float asp = iResolution.x / iResolution.y;
+    vec2 pos = uv - 0.5;
+    pos.x *= asp;
+
+    float t = iTime;
+    float dist = length(pos);
+    float angle = atan(pos.y, pos.x);
+    float R = morphRadius(angle, t * 0.22);
+
+    float core = glow(dist, R, 210.0, 1.0);
+    vec3  cCol = ringColour(angle, t, 0.0);
+    float mid  = glow(dist, R, 48.0, 0.68);
+    vec3  mCol = ringColour(angle, t, 0.15);
+    float halo = glow(dist, R * 0.98, 11.0, 0.40);
+    vec3  hCol = ringColour(angle, t, 0.30);
+
+    vec3 col = vec3(0.0);
+    col += cCol * core;
+    col += mCol * mid;
+    col += hCol * halo;
+
+    col = col / (col + 0.6);
+    col = pow(col, vec3(0.85));
+
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    float alpha = clamp(lum * 2.2, 0.0, 1.0);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+function MiniAuraOrb({
+  size,
+  agentColors,
+  userColors,
+  talker,
+}: {
+  size: number;
+  agentColors: [string, string, string];
+  userColors: [string, string, string];
+  talker: "agent" | "user";
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafRef = useRef<number>(0);
+  const startRef = useRef<number>(performance.now());
+  const agentRef = useRef<[string, string, string]>(agentColors);
+  const userRef = useRef<[string, string, string]>(userColors);
+  const talkerRef = useRef<"agent" | "user">(talker);
+  const glRef = useRef<WebGLRenderingContext | null>(null);
+  const progRef = useRef<WebGLProgram | null>(null);
+  const sizeRef = useRef(0);
+  const dprRef = useRef(1);
+  const uniRef = useRef<Record<string, WebGLUniformLocation | null>>({});
+
+  useEffect(() => { agentRef.current = agentColors; }, [agentColors]);
+  useEffect(() => { userRef.current = userColors; }, [userColors]);
+  useEffect(() => { talkerRef.current = talker; }, [talker]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+    dprRef.current = dpr;
+    sizeRef.current = size;
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+    const SIZE = Math.floor(size * dpr);
+    canvas.width = SIZE;
+    canvas.height = SIZE;
+
+    if (!glRef.current) {
+      const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false, antialias: true });
+      if (!gl) return;
+      glRef.current = gl;
+      gl.getExtension("OES_standard_derivatives");
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+
+      const compile = (type: number, src: string) => {
+        const s = gl.createShader(type)!;
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      };
+
+      const vert = compile(gl.VERTEX_SHADER, MINI_AURA_VERT);
+      const frag = compile(gl.FRAGMENT_SHADER, MINI_AURA_FRAG);
+      const prog = gl.createProgram()!;
+      gl.attachShader(prog, vert);
+      gl.attachShader(prog, frag);
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+      progRef.current = prog;
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "a_position");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      const names = ["iTime", "iResolution", "uAgent0", "uAgent1", "uAgent2", "uUser0", "uUser1", "uUser2", "uTalker"];
+      uniRef.current = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
+
+      startRef.current = performance.now();
+    }
+
+    const gl = glRef.current!;
+    const prog = progRef.current!;
+    gl.useProgram(prog);
+
+    const render = () => {
+      const elapsed = (performance.now() - startRef.current) * 0.001;
+      const CSS = sizeRef.current;
+      const d = dprRef.current;
+      const PX = Math.floor(CSS * d);
+      if (canvas.width !== PX || canvas.height !== PX) {
+        canvas.width = PX;
+        canvas.height = PX;
+      }
+
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      const u = uniRef.current as any;
+      gl.uniform1f(u.iTime, elapsed);
+      gl.uniform2f(u.iResolution, canvas.width, canvas.height);
+
+      const a = agentRef.current;
+      const us = userRef.current;
+      const a0 = hexToRgb01(a[0]); const a1 = hexToRgb01(a[1]); const a2 = hexToRgb01(a[2]);
+      const u0 = hexToRgb01(us[0]); const u1 = hexToRgb01(us[1]); const u2 = hexToRgb01(us[2]);
+
+      gl.uniform3f(u.uAgent0, a0[0], a0[1], a0[2]);
+      gl.uniform3f(u.uAgent1, a1[0], a1[1], a1[2]);
+      gl.uniform3f(u.uAgent2, a2[0], a2[1], a2[2]);
+      gl.uniform3f(u.uUser0, u0[0], u0[1], u0[2]);
+      gl.uniform3f(u.uUser1, u1[0], u1[1], u1[2]);
+      gl.uniform3f(u.uUser2, u2[0], u2[1], u2[2]);
+      gl.uniform1f(u.uTalker, talkerRef.current === "user" ? 1.0 : 0.0);
+
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      rafRef.current = requestAnimationFrame(render);
+    };
+
+    rafRef.current = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [size]);
+
+  return <canvas ref={canvasRef} style={{ display: "block", borderRadius: "50%" }} />;
+}
+
+function ColorChip({
+  label,
+  value,
+  onChange,
+  onPickStart,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  onPickStart?: () => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: 15, color: "var(--muted-2)" }}>{label}</div>
+      <div style={{ position: "relative", height: 40, borderRadius: 12, border: "1px solid var(--border)", background: "rgba(255,255,255,0.04)", overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", width: 18, height: 18, borderRadius: 6, background: value, border: "1px solid rgba(255,255,255,0.22)" }} />
+        <div style={{ position: "absolute", left: 38, right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 16, color: "var(--fg)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace", opacity: 0.9 }}>
+          {value.toUpperCase()}
+        </div>
+        <input
+          aria-label={label}
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onPointerDown={() => onPickStart?.()}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            opacity: 0,
+            cursor: "pointer",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
 
 function ConfirmationModal({
   title,
@@ -84,8 +354,8 @@ function ConfirmationModal({
           boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
         }}
       >
-        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
-        <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 22, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
+        <p style={{ margin: "0 0 24px 0", fontSize: 16, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
         <div style={{ display: "flex", gap: 10 }}>
           <button
             onClick={onCancel}
@@ -119,22 +389,69 @@ function DashboardContent() {
   const urlUserHeader = typeof window !== 'undefined' ? getUserIdFromUrl(new URL(window.location.href)) : null;
   const userId = urlUserHeader?.["user-id"] || searchParams.get("user_id") || "";
 
-  const [language, setLanguage] = useState("en");
-  const [agentName, setAgentName] = useState("NanoSoft Agent");
-  const [greetingMode, setGreetingMode] = useState("Standard Greeting Message");
-  const [greetingMessage, setGreetingMessage] = useState(
-    "Hello this is Agent, How can I assist you today?"
-  );
-  const [rulesAndTone, setRulesAndTone] = useState(
-    "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers."
-  );
+  const DEFAULT_LANGUAGE = "en";
+  const DEFAULT_AGENT_NAME = "NanoSoft Agent";
+  const DEFAULT_GREETING_MODE = "Standard Greeting Message";
+  const DEFAULT_GREETING_MESSAGE = "Hello this is Agent, How can I assist you today?";
+  const DEFAULT_RULES_AND_TONE =
+    "You are Agent, the virtual NanoSoft assistant. Maintain a warm, respectful, concise, and natural tone with human-like fillers.";
+
+  const DEFAULT_BG_FROM = "#0b0d1a";
+  const DEFAULT_BG_TO = "#2a0c3d";
+  const DEFAULT_BG_ANGLE = 135;
+  const DEFAULT_AGENT_AURA: [string, string, string] = ["#0df0ff", "#9933ff", "#ff1aa0"];
+  const DEFAULT_USER_AURA: [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
+
+  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const [agentName, setAgentName] = useState(DEFAULT_AGENT_NAME);
+  const [greetingMode, setGreetingMode] = useState(DEFAULT_GREETING_MODE);
+  const [greetingMessage, setGreetingMessage] = useState(DEFAULT_GREETING_MESSAGE);
+  const [rulesAndTone, setRulesAndTone] = useState(DEFAULT_RULES_AND_TONE);
+
+  // UI customization (optional, stored with the agent and applied on the public URL)
+  // UI Customization is always expanded; we default to the app's baseline colours.
+  const [useDefaultAgentTheme, setUseDefaultAgentTheme] = useState(false);
+  const [agentBgFrom, setAgentBgFrom] = useState(DEFAULT_BG_FROM);
+  const [agentBgTo, setAgentBgTo] = useState(DEFAULT_BG_TO);
+  const [agentBgAngle, setAgentBgAngle] = useState(DEFAULT_BG_ANGLE);
+  // Aura palettes (3 stops each) — matches the original multi-color orb.
+  const [agentOrbColors, setAgentOrbColors] = useState<[string, string, string]>(DEFAULT_AGENT_AURA);
+  const [userOrbColors, setUserOrbColors] = useState<[string, string, string]>(DEFAULT_USER_AURA);
+  const [agentLogoDataUrl, setAgentLogoDataUrl] = useState<string>("");
+  const [previewTalker, setPreviewTalker] = useState<"agent" | "user">("agent");
+  // MiniAuraOrb moved to top-level (keeps swirl continuous)
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseOption[]>([]);
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([]);
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
   const [isCallingAgent, setIsCallingAgent] = useState(false);
   const [dbAgents, setDbAgents] = useState<DbAgent[]>([]);
   const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
+  const [isCallDropdownOpen, setIsCallDropdownOpen] = useState(false);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+
+  // Reset Agent Configuration form every time the modal opens.
+  useEffect(() => {
+    if (!isConfigModalOpen) return;
+    setLanguage(DEFAULT_LANGUAGE);
+    setAgentName(DEFAULT_AGENT_NAME);
+    setGreetingMode(DEFAULT_GREETING_MODE);
+    setGreetingMessage(DEFAULT_GREETING_MESSAGE);
+    setRulesAndTone(DEFAULT_RULES_AND_TONE);
+
+    setUseDefaultAgentTheme(false);
+    setAgentBgFrom(DEFAULT_BG_FROM);
+    setAgentBgTo(DEFAULT_BG_TO);
+    setAgentBgAngle(DEFAULT_BG_ANGLE);
+    setAgentOrbColors(DEFAULT_AGENT_AURA);
+    setUserOrbColors(DEFAULT_USER_AURA);
+    setAgentLogoDataUrl("");
+    setPreviewTalker("agent");
+
+    // Don't carry over KB selections between opens
+    setSelectedKnowledgeBaseIds([]);
+  }, [isConfigModalOpen]);
 
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [showValidationGlow, setShowValidationGlow] = useState(false);
@@ -376,7 +693,7 @@ function DashboardContent() {
       language,
       selected_llm: selectedLLMId,
       knowledge_base_ids: selectedKbIds,
-      knowledge_base_id: selectedKbIds[0] || ""
+      knowledge_base_id: selectedKbIds[0] || "",
     };
 
     setIsCallingAgent(true);
@@ -399,6 +716,36 @@ function DashboardContent() {
       const createdAgentId = data?.elevenlabs_agent_id || "";
       if (createdAgentId) {
         localStorage.setItem("ns_last_agent_id", createdAgentId);
+        const theme = useDefaultAgentTheme
+          ? { use_default: true }
+          : {
+            use_default: false,
+            background: { type: "linear-gradient", angle: agentBgAngle, from: agentBgFrom, to: agentBgTo },
+            logo_data_url: agentLogoDataUrl || undefined,
+            orb: { agent_colors: agentOrbColors, user_colors: userOrbColors },
+          };
+
+        // Store theme in backend DB (so shared URLs stay short).
+        if (BACKEND_URL) {
+          try {
+            const themeUrl = `${BACKEND_URL}/agent-themes`;
+            console.log("[theme] saving theme to backend", { themeUrl, createdAgentId, userId, theme });
+            const themeRes = await fetch(themeUrl, {
+              method: "POST",
+              headers: {
+                ...createUserHeader(userId),
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                user_id: userId,
+                elevenlabs_agent_id: createdAgentId,
+                theme,
+              }),
+            });
+            const themeText = await themeRes.text().catch(() => "");
+            console.log("[theme] save response", { ok: themeRes.ok, status: themeRes.status, body: themeText });
+          } catch { }
+        }
       }
       setDbAgents((prev) => {
         const next = [data as DbAgent, ...prev.filter((a) => a.id !== data.id)];
@@ -482,112 +829,18 @@ function DashboardContent() {
     if (t === 'dark' || t === 'light') applyTheme(t as 'light' | 'dark');
     else applyTheme('dark');
   }, []);
-
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-
-    let mounted = true;
-
-    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!mounted) return;
-        if (response.ok) {
-          console.log(`Backend connected: ${BACKEND_URL}`);
-        } else {
-          console.warn(`Backend returned an error: ${BACKEND_URL}`);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          console.warn(`Backend connection failed: ${BACKEND_URL}`);
-        }
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
-
-  useEffect(() => {
-    if (!userId) {
-      console.warn('user_id is missing from the URL');
-      return;
-    }
-
-    let mounted = true;
-
-    fetch(`${BACKEND_URL}/users/${userId}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Failed to load user');
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!mounted) return;
-        console.log(`User connected from backend: ${data.name || 'Unknown'} (${userId})`);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        console.warn(`User not found in backend for user_id: ${userId}`);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
-
   useEffect(() => {
     if (isLLMModalOpen && showModelList && searchRef.current) {
       searchRef.current.focus();
     }
   }, [isLLMModalOpen, showModelList]);
-
-
-
   useEffect(() => {
-    if (!userId) {
+    if (!userId || !BACKEND_URL) {
       setDbAgents([]);
       return;
     }
-
-    let mounted = true;
-    setIsDbAgentsLoading(true);
-
-    fetch(`${BACKEND_URL}/agents?user_id=${encodeURIComponent(userId)}`, {
-      headers: createUserHeader(userId),
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Failed to load agents");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!mounted) return;
-        const list = Array.isArray(data) ? (data as DbAgent[]) : [];
-        setDbAgents(list);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setDbAgents([]);
-        console.warn("Failed to fetch created agents from backend");
-      })
-      .finally(() => {
-        if (!mounted) return;
-        setIsDbAgentsLoading(false);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, [BACKEND_URL, userId]);
+    // agents loaded via refreshAgentData — no duplicate fetch needed here
+  }, [userId, BACKEND_URL]);
 
   const handleDeleteAgent = (agentId: string) => {
     setConfirmDeleteId(agentId);
@@ -676,9 +929,9 @@ function DashboardContent() {
         const list = Array.isArray(data?.models) ? data.models : [];
         setModels(list);
         if (list.length > 0 && !selectedLLM) {
-          const geminiDefault = list.find((m: ModelOption) => 
-            m.name.toLowerCase().includes("gemini") && 
-            m.name.toLowerCase().includes("flash") && 
+          const geminiDefault = list.find((m: ModelOption) =>
+            m.name.toLowerCase().includes("gemini") &&
+            m.name.toLowerCase().includes("flash") &&
             m.name.toLowerCase().includes("lite")
           ) || list[0];
           setSelectedLLM(geminiDefault.name);
@@ -749,6 +1002,7 @@ function DashboardContent() {
   const canCreateAgent = getMissingRequiredFields().length === 0;
 
   const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history' | 'logs'>('dashboard');
+  const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const [showLogin, setShowLogin] = useState(true);
 
   useEffect(() => {
@@ -827,8 +1081,35 @@ function DashboardContent() {
           onCancel={() => setConfirmDeleteId(null)}
         />
       )}
-      <main className={`NanoSoft-root ${isLLMModalOpen ? 'modal-open' : ''} ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
-        <aside className="NanoSoft-sidebar" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      <main className={`NanoSoft-root user-responsive ${isMobileMenuOpen ? 'mobile-menu-open' : ''} ${isLLMModalOpen ? 'modal-open' : ''} ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
+        {/* Mobile Header with Hamburger */}
+        <div className="mobile-top-bar" style={{ display: 'none' }}>
+          <div className="logo">◈</div>
+          <button
+            className="hamburger-btn"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            aria-label="Toggle menu"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {isMobileMenuOpen ? (
+                <path d="M18 6L6 18M6 6l12 12" />
+              ) : (
+                <path d="M4 12h16M4 6h16M4 18h16" />
+              )}
+            </svg>
+          </button>
+        </div>
+
+        {/* Overlay for mobile menu */}
+        {isMobileMenuOpen && (
+          <div
+            className="mobile-overlay"
+            onClick={() => setIsMobileMenuOpen(false)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 140, backdropFilter: 'blur(4px)' }}
+          />
+        )}
+
+        <aside className={`NanoSoft-sidebar ${isMobileMenuOpen ? 'open' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
           <div className="sidebar-top" style={{ position: 'relative' }}>
             <div style={{ position: 'absolute', top: 8, right: 8 }}>
               <button
@@ -850,25 +1131,27 @@ function DashboardContent() {
                 )}
               </button>
             </div>
-            <div className="logo">◈</div>
-            <div className="brand">NanoSoft VoiceAgent</div>
-            <div className="subtitle">Automate customer conversations with AI</div>
+            <div className="logo hide-on-mobile">◈</div>
+            <div className="logo-mobile" style={{ display: 'none' }}>◈</div>
+            <div className="brand hide-on-mobile">NanoSoft VoiceAgent</div>
+            <div className="subtitle hide-on-mobile">Automate customer conversations with AI</div>
           </div>
 
           <nav className="sidebar-nav">
-            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>Dashboard</button>
+            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setDashboardRefreshTrigger(prev => prev + 1); refreshAgentData(); setIsMobileMenuOpen(false); }}>Dashboard</button>
             <button
               className={`nav-item ${view === 'config' ? 'active' : ''}`}
               onClick={() => {
                 setView('config');
                 refreshAgentData();
+                setIsMobileMenuOpen(false);
               }}
             >
               Agent
             </button>
-            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
-            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>History</button>
-            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>Logs</button>
+            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => { setView('knowledge'); setIsMobileMenuOpen(false); }}>Knowledge Base</button>
+            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); setIsMobileMenuOpen(false); }}>History</button>
+            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => { setView('logs'); setIsMobileMenuOpen(false); }}>Logs</button>
 
           </nav>
 
@@ -996,7 +1279,7 @@ function DashboardContent() {
           </header>
 
           {view === 'config' ? (
-            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
+            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
           ) : view === 'knowledge' ? (
             <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
           ) : view === 'history' ? (
@@ -1006,7 +1289,7 @@ function DashboardContent() {
           ) : view === 'logs' ? (
             <Logs userId={userId} backendUrl={BACKEND_URL || ""} agents={dbAgents} />
           ) : (
-            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
+            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
           )}
         </section>
       </main>
@@ -1475,248 +1758,563 @@ function DashboardContent() {
 
       {/* Agent Configuration Modal */}
       {isConfigModalOpen && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'var(--bg)',
-          zIndex: 150
-        }}>
-          <div className="hide-scrollbar" style={{
-            width: '100%',
-            height: '100%',
-            overflowY: 'auto',
-            padding: '40px 60px',
-            position: 'relative',
-            background: 'var(--bg)'
-          }}>
-            <button
-              onClick={() => setIsConfigModalOpen(false)}
+        <div
+          className="hide-scrollbar"
+          style={{
+            position: "fixed",
+            inset: 0,
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            background: "var(--bg)",
+            zIndex: 150,
+            overflowY: "auto",
+            padding: "20px 0",
+          }}
+        >
+          <div
+            className="agent-config-wrapper"
+            style={{
+              width: "1850px",
+              height: "fit-content",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              transform: "scale(0.85)",
+              transformOrigin: "top center",
+              margin: "0 auto",
+              marginBottom: "-160px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <h2 style={{ margin: 0, fontSize: 32, fontWeight: 750, letterSpacing: "-0.03em" }}>Agent Configuration</h2>
+            </div>
+
+            <div
+              className="panel agent-config-container"
               style={{
-                position: 'fixed', top: 32, right: 32,
-                border: '1px solid var(--border)', background: 'var(--surface)',
-                width: 40, height: 40, borderRadius: '50%',
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 22, fontWeight: 800, color: 'var(--fg)', zIndex: 160,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+                padding: "8px 12px",
+                display: "grid",
+                gridTemplateColumns: "340px 1fr 440px",
+                gap: 8,
+                ...(getFieldGlowStyle(["user_id"]) || {}),
               }}
-            >✕</button>
+            >
+              {/* Left column */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+                <div className="panel" style={{ padding: 14, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+                  <h3 style={{ fontSize: 18, marginBottom: 8 }}>Model & Behaviour</h3>
+                  <div className="form-row" style={{ ...getFieldGlowStyle(["name"]), marginBottom: 8 }}>
+                    <label style={{ fontSize: 15 }}>Agent Name</label>
+                    <input type="text" value={agentName} onChange={(e) => setAgentName(e.target.value)} style={{ padding: "10px 14px", fontSize: 16 }} placeholder="Enter agent name" />
+                  </div>
 
-            <div style={{ maxWidth: 1200, margin: '0 auto' }}>
-              <h2 style={{ margin: '0 0 40px', fontSize: 32, fontWeight: 750, letterSpacing: '-0.03em' }}>Agent Configuration</h2>
-
-              <div className="content-grid" style={getFieldGlowStyle(["user_id"])}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  <div className="panel">
-                    <h3>Model & Behaviour</h3>
-                    <div className="form-row" style={getFieldGlowStyle(["name"])}>
-                      <label>Agent Name</label>
-                      <input
-                        type="text"
-                        value={agentName}
-                        onChange={(e) => setAgentName(e.target.value)}
-                        placeholder="Enter agent name"
-                      />
-                    </div>
-                    <div className="form-row">
-                      {/* Custom models group */}
-                      {customModels.length > 0 && (
-                        <div style={{ marginBottom: 16 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: '#111827' }}>Custom</div>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {customModels.filter(m => m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m => (
-                              <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px', borderRadius: 8, border: '1px solid var(--border)' }}>
-                                <div>
-                                  <div style={{ fontWeight: 600 }}>{m.name}</div>
-                                  <div style={{ fontSize: 12, color: 'var(--muted-2)' }}>{m.desc || 'Custom model'}</div>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                  <button onClick={() => { setSelectedLLM(m.name); setSelectedLLMId(m.id); handleSelectLLM(m.name); setIsLLMModalOpen(false); }} className="contact-sales">Choose</button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500, color: "var(--muted-2)", fontSize: 15 }}>Language</label>
+                    <div style={{ position: "relative" }}>
+                      <button
+                        type="button"
+                        onClick={() => { setIsLanguageMenuOpen(!isLanguageMenuOpen); setIsGreetingModeMenuOpen(false); }}
+                        style={{
+                          width: "100%",
+                          padding: "10px 14px",
+                          borderRadius: 8,
+                          border: "1px solid var(--border)",
+                          background: "var(--surface)",
+                          color: "var(--fg)",
+                          textAlign: "left",
+                          cursor: "pointer",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          fontSize: 16,
+                        }}
+                      >
+                        {languages.find(l => l.language === language)?.name || (isLanguagesLoading ? "Loading..." : language || "Select Language")}
+                        <span style={{ fontSize: 9, opacity: 0.5 }}>{isLanguageMenuOpen ? "▲" : "▼"}</span>
+                      </button>
+                      {isLanguageMenuOpen && (
+                        <div className="hide-scrollbar" style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 200, marginTop: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "var(--shadow)", maxHeight: 240, overflowY: "auto", padding: 6, backdropFilter: "blur(10px)" }}>
+                          {languages.map((lang) => (
+                            <div
+                              key={lang.language}
+                              onClick={() => { setLanguage(lang.language); setIsLanguageMenuOpen(false); }}
+                              style={{ padding: "8px 12px", borderRadius: 6, cursor: "pointer", fontSize: 13, background: language === lang.language ? "var(--surface-2)" : "transparent", color: "var(--fg)" }}
+                            >
+                              {lang.name}
+                            </div>
+                          ))}
                         </div>
                       )}
-                      <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: 'var(--muted-2)' }}>Language</label>
-                      <div style={{ position: 'relative' }}>
-                        <button
-                          type="button"
-                          onClick={() => { setIsLanguageMenuOpen(!isLanguageMenuOpen); setIsGreetingModeMenuOpen(false); }}
-                          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: 'var(--surface)', color: 'var(--fg)', textAlign: 'left', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                        >
-                          {languages.find(l => l.language === language)?.name || (isLanguagesLoading ? "Loading..." : language || "Select Language")}
-                          <span style={{ fontSize: 10, opacity: 0.5 }}>{isLanguageMenuOpen ? "▲" : "▼"}</span>
-                        </button>
-                        {isLanguageMenuOpen && (
-                          <div className="hide-scrollbar" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 200, marginTop: 4, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: 'var(--shadow)', maxHeight: 240, overflowY: 'auto', padding: 6, backdropFilter: 'blur(10px)' }}>
-                            {languages.map((lang) => (
-                              <div
-                                key={lang.language}
-                                onClick={() => { setLanguage(lang.language); setIsLanguageMenuOpen(false); }}
-                                style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, background: language === lang.language ? 'var(--surface-2)' : 'transparent', color: 'var(--fg)' }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-2)'}
-                                onMouseLeave={(e) => { if (language !== lang.language) e.currentTarget.style.background = 'transparent'; }}
-                              >
-                                {lang.name}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="form-row">
-                      <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: 'var(--muted-2)' }}>Greeting Mode</label>
-                      <div style={{ position: 'relative' }}>
-                        <button
-                          type="button"
-                          onClick={() => { setIsGreetingModeMenuOpen(!isGreetingModeMenuOpen); setIsLanguageMenuOpen(false); }}
-                          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: 'var(--surface)', color: 'var(--fg)', textAlign: 'left', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                        >
-                          {greetingMode}
-                          <span style={{ fontSize: 10, opacity: 0.5 }}>{isGreetingModeMenuOpen ? "▲" : "▼"}</span>
-                        </button>
-                        {isGreetingModeMenuOpen && (
-                          <div className="hide-scrollbar" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 200, marginTop: 4, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: 'var(--shadow)', padding: 6, backdropFilter: 'blur(10px)' }}>
-                            {["Standard Greeting Message", "Custom Message", "Contextual Greeting"].map((m) => (
-                              <div
-                                key={m}
-                                onClick={() => { setGreetingMode(m); setIsGreetingModeMenuOpen(false); }}
-                                style={{ padding: '8px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13, background: greetingMode === m ? 'var(--surface-2)' : 'transparent', color: 'var(--fg)' }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-2)'}
-                                onMouseLeave={(e) => { if (greetingMode !== m) e.currentTarget.style.background = 'transparent'; }}
-                              >
-                                {m}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="form-row">
-                      <label>Greeting Message</label>
-                      <textarea
-                        value={greetingMessage}
-                        onChange={(e) => setGreetingMessage(e.target.value)}
-                      />
-                      <div className="char-count">{greetingMessage.length}/255 characters</div>
                     </div>
                   </div>
 
-                  <div className="panel" style={getFieldGlowStyle(["voice_id"])}>
-                    <h3>Voices</h3>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>
-                            {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
-                          </div>
-                          <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
-                            {selectedVoice?.category || "Primary"}
-                          </div>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500, color: "var(--muted-2)", fontSize: 15 }}>Greeting Mode</label>
+                    <div style={{ position: "relative" }}>
+                      <button
+                        type="button"
+                        onClick={() => { setIsGreetingModeMenuOpen(!isGreetingModeMenuOpen); setIsLanguageMenuOpen(false); }}
+                        style={{
+                          width: "100%",
+                          padding: "10px 14px",
+                          borderRadius: 8,
+                          border: "1px solid var(--border)",
+                          background: "var(--surface)",
+                          color: "var(--fg)",
+                          textAlign: "left",
+                          cursor: "pointer",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          fontSize: 16,
+                        }}
+                      >
+                        {greetingMode}
+                        <span style={{ fontSize: 9, opacity: 0.5 }}>{isGreetingModeMenuOpen ? "▲" : "▼"}</span>
+                      </button>
+                      {isGreetingModeMenuOpen && (
+                        <div className="hide-scrollbar" style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 200, marginTop: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "var(--shadow)", padding: 6, backdropFilter: "blur(10px)" }}>
+                          {["Standard Greeting Message", "Custom Message", "Contextual Greeting"].map((m) => (
+                            <div
+                              key={m}
+                              onClick={() => { setGreetingMode(m); setIsGreetingModeMenuOpen(false); }}
+                              style={{ padding: "8px 12px", borderRadius: 6, cursor: "pointer", fontSize: 13, background: greetingMode === m ? "var(--surface-2)" : "transparent", color: "var(--fg)" }}
+                            >
+                              {m}
+                            </div>
+                          ))}
                         </div>
-                        <button className="contact-sales" onClick={() => {
-                          setIsVoiceModalOpen(true);
-                          setVoiceLanguageFilter(language);
-                        }}>Select</button>
-                      </div>
+                      )}
+                    </div>
+                  </div>
 
-                      <div className="panel" style={{ border: "1px solid var(--border)", padding: 12, borderRadius: 8, background: 'var(--surface)' }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <div style={{ fontWeight: 600 }}>Expressive Mode <span style={{ fontSize: 12, marginLeft: 8, opacity: 0.6 }}>New</span></div>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ fontSize: 15 }}>Greeting Message</label>
+                    <textarea value={greetingMessage} onChange={(e) => setGreetingMessage(e.target.value)} style={{ resize: "none", height: 86, fontSize: 16, padding: 12 }} />
+                    <div className="char-count" style={{ fontSize: 12 }}>{greetingMessage.length}/255 characters</div>
+                  </div>
+
+                  <div style={{ height: 1, background: "var(--border)", opacity: 0.9, marginTop: 14 }} />
+
+                  <div>
+                    <div style={{ fontSize: 12, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Voices</div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
                         </div>
-                        <p style={{ marginTop: 8, fontSize: 12, lineHeight: 1.4, color: 'var(--muted)' }}>Enhance your agent with emotionally intelligent speech, natural intonation, and expressive audio tags.</p>
+                        <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
+                          {selectedVoice?.category || "Primary"}
+                        </div>
                       </div>
+                      <button className="contact-sales" onClick={() => { setIsVoiceModalOpen(true); setVoiceLanguageFilter(language); }}>Select</button>
+                    </div>
+                  </div>
+
+                  <div style={{ height: 1, background: "var(--border)", opacity: 0.9, marginTop: 14 }} />
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div>
+                      <div style={{ fontSize: 12, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>Model</div>
+                      <div style={{ fontWeight: 800, fontSize: 14 }}>{selectedLLM || "Select a model"}</div>
+                      <div style={{ fontSize: 12, color: "var(--muted-2)", marginTop: 2 }}>Primary LLM used by your agent.</div>
+                    </div>
+                    <button className="contact-sales" onClick={() => setIsLLMModalOpen(true)}>Change</button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Middle column */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+                <div className="panel" style={{ flex: 1, minHeight: 0, padding: 14, display: "flex", flexDirection: "column" }}>
+                  <h3>System Prompt</h3>
+                  <div className="behaviour-box" style={{ ...(getFieldGlowStyle(["system_prompt"]) || {}), display: "flex", flexDirection: "column", marginBottom: 4 }}>
+                    <p style={{ fontSize: 15, marginBottom: 8 }}><strong>Rules and Tone</strong></p>
+                    <textarea
+                      className="behaviour-textarea"
+                      value={rulesAndTone}
+                      onChange={(e) => setRulesAndTone(e.target.value)}
+                      style={{ height: 260, resize: "none", fontSize: 16, padding: 14 }}
+                    />
+                    <div className="char-count" style={{ fontSize: 12, marginTop: 4 }}>{rulesAndTone.length}/2000 characters</div>
+                  </div>
+
+                  <div className="panel" style={{ marginTop: 12, padding: 14, borderRadius: 12, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}), background: "var(--surface)", border: "1px solid var(--border)" }}>
+                    <h3 style={{ marginBottom: 10 }}>Knowledge Base</h3>
+                    <div className="hide-scrollbar" style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+                      {knowledgeBases.map((kb) => {
+                        const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
+                        return (
+                          <button
+                            key={kb.id}
+                            onClick={() => setSelectedKnowledgeBaseIds((prev) => prev.includes(kb.elevenlabs_kb_id) ? prev.filter((id) => id !== kb.elevenlabs_kb_id) : [...prev, kb.elevenlabs_kb_id])}
+                            style={{
+                              width: "100%",
+                              textAlign: "left",
+                              padding: "12px 14px",
+                              borderRadius: 10,
+                              border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
+                              background: isSelected ? "var(--surface-2)" : "var(--bg)",
+                              fontSize: 16,
+                              cursor: "pointer",
+                              display: "flex",
+                              justifyContent: "space-between",
+                            }}
+                          >
+                            <span>{kb.name}</span>
+                            <span style={{ fontSize: 12, opacity: 0.6 }}>{isSelected ? "Selected" : "Select"}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  <div className="panel large">
-                    <h3>System Prompt</h3>
-                    <div className="behaviour-box" style={getFieldGlowStyle(["system_prompt"])}>
-                      <p><strong>Rules and Tone</strong></p>
-                      <textarea
-                        className="behaviour-textarea"
-                        value={rulesAndTone}
-                        onChange={(e) => setRulesAndTone(e.target.value)}
-                        style={{ minHeight: 180 }}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
+                  <button onClick={() => setIsConfigModalOpen(false)} className="settings">Cancel</button>
+                  <button
+                    className="call-Agent"
+                    onClick={async () => { await handleSaveAgent(); setIsConfigModalOpen(false); }}
+                    disabled={isCallingAgent}
+                    style={{ opacity: isCallingAgent ? 0.5 : 1, cursor: isCallingAgent ? "not-allowed" : "pointer" }}
+                  >
+                    {isCallingAgent ? "Saving..." : "Save Agent"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Right column (third section) */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
+                <div className="panel" style={{ flex: 1, minHeight: 0, padding: 14, display: "flex", flexDirection: "column" }}>
+                  <h3>UI Customization</h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                    <ColorChip label="Background From" value={agentBgFrom} onChange={setAgentBgFrom} />
+                    <ColorChip label="Background To" value={agentBgTo} onChange={setAgentBgTo} />
+                    <div className="form-row" style={{ gridColumn: "1 / -1", marginTop: 0 }}>
+                      <label style={{ fontSize: 15 }}>Gradient Angle</label>
+                      <input type="range" min={0} max={360} step={1} value={agentBgAngle} onChange={(e) => setAgentBgAngle(parseInt(e.target.value, 10))} />
+                      <div className="char-count" style={{ fontSize: 12 }}>{agentBgAngle}°</div>
+                    </div>
+                    <div style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                      <ColorChip
+                        label="Agent Aura 1"
+                        value={agentOrbColors[0]}
+                        onPickStart={() => setPreviewTalker("agent")}
+                        onChange={(v) => setAgentOrbColors((p) => [v, p[1], p[2]])}
                       />
-                      <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+                      <ColorChip
+                        label="Agent Aura 2"
+                        value={agentOrbColors[1]}
+                        onPickStart={() => setPreviewTalker("agent")}
+                        onChange={(v) => setAgentOrbColors((p) => [p[0], v, p[2]])}
+                      />
+                      <ColorChip
+                        label="Agent Aura 3"
+                        value={agentOrbColors[2]}
+                        onPickStart={() => setPreviewTalker("agent")}
+                        onChange={(v) => setAgentOrbColors((p) => [p[0], p[1], v])}
+                      />
+                    </div>
+                    <div style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                      <ColorChip
+                        label="User Aura 1"
+                        value={userOrbColors[0]}
+                        onPickStart={() => setPreviewTalker("user")}
+                        onChange={(v) => setUserOrbColors((p) => [v, p[1], p[2]])}
+                      />
+                      <ColorChip
+                        label="User Aura 2"
+                        value={userOrbColors[1]}
+                        onPickStart={() => setPreviewTalker("user")}
+                        onChange={(v) => setUserOrbColors((p) => [p[0], v, p[2]])}
+                      />
+                      <ColorChip
+                        label="User Aura 3"
+                        value={userOrbColors[2]}
+                        onPickStart={() => setPreviewTalker("user")}
+                        onChange={(v) => setUserOrbColors((p) => [p[0], p[1], v])}
+                      />
+                    </div>
+                    <div className="form-row" style={{ gridColumn: "1 / -1", marginTop: 0 }}>
+                      <label style={{ fontSize: 15 }}>Logo (optional)</label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ fontSize: 15 }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          if (f.size > 250_000) {
+                            showPopupMessage("Logo too large. Please use an image under 250KB.");
+                            e.currentTarget.value = "";
+                            return;
+                          }
+                          const r = new FileReader();
+                          r.onload = () => setAgentLogoDataUrl(typeof r.result === "string" ? r.result : "");
+                          r.readAsDataURL(f);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 12, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="settings"
+                        onClick={() => setPreviewTalker("agent")}
+                        style={{ padding: "8px 12px", fontSize: 14, opacity: previewTalker === "agent" ? 1 : 0.65, borderColor: previewTalker === "agent" ? "var(--border-2)" : "var(--border)" }}
+                      >
+                        Agent
+                      </button>
+                      <button
+                        type="button"
+                        className="settings"
+                        onClick={() => setPreviewTalker("user")}
+                        style={{ padding: "8px 12px", fontSize: 14, opacity: previewTalker === "user" ? 1 : 0.65, borderColor: previewTalker === "user" ? "var(--border-2)" : "var(--border)" }}
+                      >
+                        User
+                      </button>
                     </div>
 
-                    <div className="panel" style={{ marginTop: 16, padding: 14, borderRadius: 8, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}), background: 'var(--surface)' }}>
-                      <h3 style={{ marginBottom: 12 }}>Knowledge Base</h3>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {isKnowledgeBasesLoading ? (
-                          <div style={{ color: "var(--muted-2)", fontSize: 13 }}>Loading...</div>
-                        ) : (
-                          <>
-                            {selectedKnowledgeBaseIds.length > 0 && (
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                                {selectedKnowledgeBaseIds.map((selectedId) => {
-                                  const selectedKb = knowledgeBases.find((kb) => kb.elevenlabs_kb_id === selectedId);
-                                  if (!selectedKb) return null;
-                                  return (
-                                    <div key={selectedId} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--surface-2)", fontSize: 12 }}>
-                                      <span>{selectedKb.name}</span>
-                                      <button onClick={() => setSelectedKnowledgeBaseIds(prev => prev.filter(id => id !== selectedId))} style={{ border: "none", background: "transparent", color: "var(--muted-2)", cursor: "pointer", fontSize: 14, padding: 0 }}>x</button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                    <div
+                      style={{
+                        flex: 1,
+                        minHeight: 320,
+                        borderRadius: 16,
+                        border: "1px solid var(--border)",
+                        overflow: "hidden",
+                        background: `linear-gradient(${agentBgAngle}deg, ${agentBgFrom}, ${agentBgTo})`,
+                        position: "relative",
+                      }}
+                    >
+                      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap');`}</style>
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          pointerEvents: "none",
+                          opacity: 0.45,
+                          backgroundImage:
+                            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E\")",
+                        }}
+                      />
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          width: 180,
+                          height: 180,
+                          top: -60,
+                          left: -50,
+                          borderRadius: "50%",
+                          filter: "blur(48px)",
+                          background: "radial-gradient(circle, rgba(160,126,200,0.14) 0%, transparent 70%)",
+                          pointerEvents: "none",
+                        }}
+                      />
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          width: 160,
+                          height: 160,
+                          bottom: -40,
+                          right: -40,
+                          borderRadius: "50%",
+                          filter: "blur(44px)",
+                          background: "radial-gradient(circle, rgba(126,184,212,0.11) 0%, transparent 70%)",
+                          pointerEvents: "none",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          position: "relative",
+                          zIndex: 1,
+                          height: "100%",
+                          minHeight: 300,
+                          display: "grid",
+                          gridTemplateRows: "auto 1fr auto",
+                          padding: "14px 14px 12px",
+                          fontFamily: "'DM Sans', system-ui, sans-serif",
+                          color: "#f0ede8",
+                          boxSizing: "border-box",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                            {agentLogoDataUrl ? (
+                              <img
+                                src={agentLogoDataUrl}
+                                alt=""
+                                style={{
+                                  width: 16,
+                                  height: 16,
+                                  borderRadius: 5,
+                                  objectFit: "cover",
+                                  border: "1px solid rgba(255,255,255,0.16)",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: "50%",
+                                  background: "#c8a96e",
+                                  boxShadow: "0 0 6px #c8a96e",
+                                  flexShrink: 0,
+                                }}
+                              />
                             )}
-                            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 160, overflowY: "auto" }}>
-                              {knowledgeBases.map((kb) => {
-                                const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
-                                return (
-                                  <button
-                                    key={kb.id}
-                                    onClick={() => setSelectedKnowledgeBaseIds(prev => prev.includes(kb.elevenlabs_kb_id) ? prev : [...prev, kb.elevenlabs_kb_id])}
-                                    style={{
-                                      width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 10,
-                                      border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
-                                      background: isSelected ? "var(--surface-2)" : "var(--bg)",
-                                      fontSize: 14, cursor: "pointer", display: "flex", justifyContent: "space-between"
-                                    }}
-                                  >
-                                    <span>{kb.name}</span>
-                                    <span style={{ fontSize: 12, opacity: 0.6 }}>{isSelected ? "Selected" : "Select"}</span>
-                                  </button>
-                                );
-                              })}
+                            <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.28em", whiteSpace: "nowrap" }}>NANOSOFT</span>
+                            <div style={{ width: 1, height: 11, background: "rgba(255,255,255,0.15)", flexShrink: 0 }} />
+                            <span
+                              style={{
+                                fontSize: 8,
+                                fontWeight: 300,
+                                letterSpacing: "0.16em",
+                                color: "rgba(240,237,232,0.42)",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                maxWidth: 120,
+                              }}
+                            >
+                              {(agentName || "Voice Agent").toUpperCase()}
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 500,
+                                letterSpacing: "0.08em",
+                                padding: "3px 9px",
+                                border: "1px solid rgba(255,255,255,0.09)",
+                                borderRadius: 100,
+                                background: "rgba(255,255,255,0.05)",
+                              }}
+                            >
+                              0:12
+                            </span>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 5,
+                                padding: "4px 10px",
+                                borderRadius: 100,
+                                background: "rgba(255,255,255,0.04)",
+                                border: "1px solid rgba(255,255,255,0.07)",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: 4,
+                                  height: 4,
+                                  borderRadius: "50%",
+                                  background: "#7eb8d4",
+                                  boxShadow: "0 0 5px #7eb8d4",
+                                }}
+                              />
+                              <span
+                                style={{
+                                  fontSize: 8,
+                                  letterSpacing: "0.18em",
+                                  color: "#7eb8d4",
+                                  textTransform: "uppercase",
+                                }}
+                              >
+                                CONNECTED
+                              </span>
                             </div>
-                          </>
-                        )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 0, padding: "4px 0" }}>
+                          <h2
+                            style={{
+                              margin: 0,
+                              fontSize: "clamp(1.15rem, 3.2vw, 1.65rem)",
+                              fontWeight: 800,
+                              letterSpacing: "-0.02em",
+                              lineHeight: 1.05,
+                              textAlign: "center",
+                              textShadow: "0 1px 18px rgba(0,0,0,0.35)",
+                            }}
+                          >
+                            {agentName || "Voice Agent"}
+                          </h2>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: 8,
+                              fontWeight: 400,
+                              letterSpacing: "0.2em",
+                              color: "rgba(240,237,232,0.42)",
+                              textTransform: "uppercase",
+                              textAlign: "center",
+                              maxWidth: 220,
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {greetingMessage.length > 90 ? `${greetingMessage.slice(0, 90).trim()}…` : greetingMessage || "Tap the orb to begin your session."}
+                          </p>
+                          <div style={{ marginTop: 4, flexShrink: 0 }}>
+                            <div style={{ width: 112, height: 112, position: "relative" }}>
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  inset: 0,
+                                  borderRadius: "50%",
+                                  border: "1px solid rgba(255,255,255,0.14)",
+                                  overflow: "hidden",
+                                  boxShadow: `0 0 22px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}66, 0 0 64px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}26`,
+                                }}
+                              >
+                                <MiniAuraOrb size={112} agentColors={agentOrbColors} userColors={userOrbColors} talker={previewTalker} />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 14,
+                              padding: "7px 16px",
+                              border: "1px solid rgba(255,255,255,0.08)",
+                              borderRadius: 100,
+                              background: "rgba(255,255,255,0.05)",
+                            }}
+                          >
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 14, fontWeight: 500, letterSpacing: "0.04em" }}>0:12</span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Duration</span>
+                            </div>
+                            <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 12, letterSpacing: "0.06em", fontWeight: 500 }}>a1b2c3d4…</span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Session ID</span>
+                            </div>
+                            <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 13, fontWeight: 500, textTransform: "capitalize" }}>
+                                {previewTalker === "user" ? "Listening" : "Speaking"}
+                              </span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Mode</span>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="panel" style={{ padding: '16px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                      <h3 style={{ margin: 0, fontSize: 12 }}>LLM</h3>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{selectedLLM}</div>
-                    </div>
-                    <button className="contact-sales" onClick={() => setIsLLMModalOpen(true)}>Change</button>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12 }}>
-                    <button onClick={() => setIsConfigModalOpen(false)} style={{ padding: '10px 24px', borderRadius: 999, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', cursor: 'pointer' }}>Cancel</button>
-                    <button
-                      className="call-Agent"
-                      onClick={async () => {
-                        await handleSaveAgent();
-                        setIsConfigModalOpen(false);
-                      }}
-                      disabled={isCallingAgent}
-                      style={{ width: 'auto', minWidth: 140, height: 44, opacity: isCallingAgent ? 0.5 : 1, cursor: isCallingAgent ? 'not-allowed' : 'pointer' }}
-                    >
-                      {isCallingAgent ? "Saving..." : "Save Agent"}
-                    </button>
                   </div>
                 </div>
               </div>
@@ -1726,34 +2324,30 @@ function DashboardContent() {
       )}
 
       {isPopupOpen && (
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.34)', zIndex: 95, padding: 20 }}>
+        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 999, padding: 20, backdropFilter: 'blur(8px)' }}>
           <div
             style={{
-              width: 'min(520px, 92vw)',
+              width: 'min(420px, 92vw)',
               background: 'var(--bg)',
               border: '1px solid var(--border)',
-              borderRadius: 16,
-              padding: '18px 20px',
+              borderRadius: 20,
+              padding: '30px',
               color: 'var(--fg)',
-              boxShadow: 'var(--shadow)',
-              fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+              textAlign: 'center',
+              fontFamily: "'Segoe UI', 'Inter', system-ui, sans-serif",
             }}
           >
-            <div style={{ fontSize: 22, fontWeight: 600, marginBottom: 8 }}>Message</div>
-            <div style={{ fontSize: 15, color: 'var(--muted)', lineHeight: 1.5 }}>{popupMessage}</div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+            <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 24, lineHeight: 1.5, textAlign: 'left' }}>{popupMessage}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 onClick={() => setIsPopupOpen(false)}
+                className="call-Agent"
                 style={{
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface-2)',
-                  color: 'var(--fg)',
-                  borderRadius: 999,
-                  padding: '8px 18px',
+                  padding: '8px 24px',
                   fontSize: 14,
                   fontWeight: 700,
-                  cursor: 'pointer',
                 }}
               >
                 OK
@@ -1773,4 +2367,3 @@ export default function Dashboard() {
     </Suspense>
   );
 }
-

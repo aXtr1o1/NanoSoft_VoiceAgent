@@ -1,85 +1,73 @@
 # ============================================================
 # schemas/webhook.py
-# Pydantic schemas for all webhook tool call requests
-# and responses from ElevenLabs tool calls.
+# CHANGES:
+#   - REMOVED: GetCustomerRequest, GetCustomerResponse (Customer table deleted)
+#   - UPDATED: CreateTicketRequest — caller details direct, no customer_id
+#   - UPDATED: CreateTicketResponse — returns ComplaintNo from FM
+#   - UPDATED: GetTicketStatusRequest — uses ticket_id (ComplaintNo) not phone
+#   - ADDED: RequestDetailsResponse for /askmeapi/requestDetails data
 # ============================================================
 
 from pydantic import BaseModel
-from typing import Optional
-
-
-# ─── get_customer_by_phone ────────────────────────────────────────────────────
-
-class GetCustomerRequest(BaseModel):
-    phone: str
-    name: Optional[str] = None    # ← NEW (optional, for updating missing names)
-
-class GetCustomerResponse(BaseModel):
-    """
-    Response sent back to ElevenLabs after customer lookup.
-    AI uses this to greet the caller and load their context.
-    """
-    exists: bool                        # True = returning customer, False = new
-    customer_id: Optional[str] = None  # UUID of the customer if found
-    name: Optional[str] = None         # Customer name if found
-    building: Optional[str] = None     # Default building if found
-    floor: Optional[str] = None        # Default floor if found
-    spot: Optional[str] = None         # Default spot if found
-    message: str                        # Human-readable message for the AI to use
+from typing import Optional, List
 
 
 # ─── create_ticket ────────────────────────────────────────────────────────────
 
 class CreateTicketRequest(BaseModel):
-    customer_phone: str
-    customer_name: Optional[str] = None      # ← NEW
-    customer_email: Optional[str] = None     # ← NEW
-    conversation_id: Optional[str] = None    # ← NEW
-    issue_type: str
-    priority: str
-    building: str
-    floor: str
-    spot: str
+    # User identity — auto-filled from dynamic variable {{user_id}}
+    user_id: Optional[str] = None
+
+    # Caller details — collected directly from caller during voice call
+    caller_name: Optional[str] = None
+    caller_phone: Optional[str] = None
+    caller_email: Optional[str] = None
+    preferred_date: Optional[str] = None
+    # Conversation link
+    conversation_id: Optional[str] = None
+
+    # Location — choice-based from complaintSelect
+    # Location — choice-based from complaintSelect
+    building: str = ""
+    locality: str = ""
+    floor: str = ""
+    spot: str = ""
+
+    # Issue details — RAG matched from requestDetails
+    nature_of_complaint: Optional[str] = None    # Caller's free text description
+    matched_nature: Optional[str] = None         # EXACT FM ComplaintNatureName from RAG
+    issue_type: Optional[str] = None              # DivisionName from RAG match
+    complaint_type: Optional[str] = None          # CCMComplaintTypeName from RAG match
+    division: Optional[str] = None                # DivisionCode from RAG match
+    priority: Optional[str] = None                # PriorityName from RAG match
+
 
 class CreateTicketResponse(BaseModel):
-    """
-    Response sent back to ElevenLabs after ticket creation.
-    AI uses ticket_id to confirm with the caller.
-    """
-    success: bool                       # True = ticket created successfully
-    ticket_id: Optional[str] = None    # UUID of the created ticket
-    sla_message: str                    # SLA time message e.g. "within 30 minutes"
-    message: str                        # Full confirmation message for the AI to speak
+    success: bool
+    complaint_no: Optional[str] = None            # ComplaintNo from FM response (ticket ID)
+    sla_message: str
+    message: str
 
 
-# ─── get_ticket_status ───────────────────────────────────────────────────────
+# ─── get_ticket_status — now uses ticket_id (ComplaintNo) not phone ──────────
 
 class GetTicketStatusRequest(BaseModel):
-    """
-    ElevenLabs sends this when the AI calls get_ticket_status tool.
-    Used when caller asks about their complaint status.
-    """
-    customer_phone: str                 # Caller's phone number to find their tickets
+    ticket_id: str                                 # ComplaintNo e.g. "AQM-191539-B3D9"
 
 
 class GetTicketStatusResponse(BaseModel):
-    """
-    Response sent back to ElevenLabs with the latest ticket status.
-    AI reads this out to the caller.
-    """
-    found: bool                         # True = ticket found, False = no tickets
-    ticket_id: Optional[str] = None    # Ticket UUID
-    issue_type: Optional[str] = None   # HVAC / Electrical etc.
-    status: Optional[str] = None       # Open / In Progress / Resolved / Closed
-    priority: Optional[str] = None     # Emergency / High / Normal / Low
-    created_at: Optional[str] = None   # When the ticket was created
-    message: str                        # Full status message for the AI to speak
+    found: bool
+    ticket_id: Optional[str] = None
+    issue_type: Optional[str] = None
+    status: Optional[str] = None
+    priority: Optional[str] = None
+    created_at: Optional[str] = None
+    message: str
 
 
 # ─── chat_tool ────────────────────────────────────────────────────────────────
 
 class ChatToolRequest(BaseModel):
-    """Message to forward to external /chat backend."""
     query: Optional[str] = None
     message: Optional[str] = None
     user_name: Optional[str] = None
@@ -92,7 +80,42 @@ class ChatToolRequest(BaseModel):
     client_name: Optional[str] = None
     client_id: Optional[str] = None
 
+
 class ChatToolResponse(BaseModel):
-    """Response from external /chat backend."""
     success: bool
-    response: str                       # Reply to return to AI
+    response: str
+
+
+# ─── get_locations — request schema ──────────────────────────────────────────
+
+class GetLocationsRequest(BaseModel):
+    sub_user_id: str
+    fm_url: str
+    fm_auth_token: str
+    fm_userid_header: str
+
+
+# ─── requestDetails response structures ──────────────────────────────────────
+
+class ComplaintTypeItem(BaseModel):
+    id: int
+    code: str
+    name: str
+
+
+class NatureOfComplaintItem(BaseModel):
+    id: int
+    code: str
+    name: str
+    division_id: int
+    division_code: str
+    division_name: str
+    priority_id: Optional[int] = None
+    priority_name: Optional[str] = None
+    complaint_type_id: int
+    complaint_type_name: str
+
+
+class RequestDetailsResponse(BaseModel):
+    complaint_types: List[ComplaintTypeItem]
+    natures_of_complaint: List[NatureOfComplaintItem]
