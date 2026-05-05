@@ -33,6 +33,10 @@ router = APIRouter(
     tags=["Webhook — ElevenLabs Tool Calls"]
 )
 
+# ─── In-memory store for end call signals ─────────────────────────────────────
+end_call_signals: dict = {}
+active_sessions: dict = {}  # user_id → conversation_id
+
 
 # ─── Tool 1: Create Ticket ────────────────────────────────────────────────────
 
@@ -73,17 +77,18 @@ async def webhook_create_ticket(
             complaint_no=None,
             sla_message="",
             message=(
-                f"Ticket creation blocked. Missing fields: {', '.join(missing)}. "
-                f"You MUST restart the collection process and complete ALL of these steps verbally with the caller before trying again: "
-                f"STEP 1 — Ask the caller to describe the issue in one line. "
-                f"STEP 2 — Read ALL building names from location_context one by one and ask which building the caller is calling from. Wait for verbal confirmation. "
-                f"STEP 3 — If spots are listed under the confirmed building, ask for spot. Otherwise skip. "
-                f"STEP 4 — Confirm caller name and email verbally. Say: just to confirm your name is [name] and email is [email], is that correct? Wait for yes. "
-                f"STEP 5 — Ask: may I have your phone number so I can raise the ticket? Wait for caller to speak the number. "
-                f"STEP 6 — Ask: when would you prefer our team to visit? "
-                f"STEP 7 — Read full summary aloud and ask: shall I go ahead? Wait for verbal yes. "
-                f"STEP 8 — Only after verbal yes, call create_ticket again with all fields filled. "
-                f"Do NOT skip any step. Do NOT assume any value. Every field must be spoken by the caller in this call."
+                f"CRITICAL ERROR. TICKET REJECTED. Missing: {', '.join(missing)}. "
+                f"You attempted to create a ticket before completing all mandatory steps. "
+                f"You MUST STOP and say to the caller: I apologize, let me start over. "
+                f"Then RESTART the ENTIRE collection from the beginning: "
+                f"STEP 1 — Ask: Which building are you calling from? Read ALL building names from location_context one by one. WAIT for verbal confirmation. "
+                f"STEP 2 — If spots listed under confirmed building, ask for spot. Otherwise skip. "
+                f"STEP 3 — Say EXACTLY: Just to confirm your name is [name] and email is [email]. Is that correct? WAIT for YES. "
+                f"STEP 4 — Say: May I have your phone number? WAIT. Repeat it back. WAIT for YES. "
+                f"STEP 5 — Say: When would you prefer our team to visit? WAIT. "
+                f"STEP 6 — Read full summary. Ask: Shall I go ahead? WAIT for YES. "
+                f"STEP 7 — ONLY then call create_ticket with ALL fields. "
+                f"DO NOT proceed without completing every step in order."
             )
         )
 
@@ -274,3 +279,87 @@ async def webhook_get_locations(request: GetLocationsRequest):
     except Exception as e:
         logger.error(f"[TOOL ERROR] get_locations failed | sub_user_id={request.sub_user_id} | error={str(e)}")
         return {"location_context": ""}
+    
+# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
+
+# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
+
+@router.post(
+    "/register-session",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def register_session(http_request: Request):
+    """
+    Called by the frontend right after onConnect fires.
+    Stores user_id → conversation_id so end_conversation can find it.
+    """
+    try:
+        body = await http_request.json()
+    except Exception:
+        body = {}
+    user_id = body.get("user_id", "")
+    conversation_id = body.get("conversation_id", "")
+    if user_id and conversation_id:
+        active_sessions[user_id] = conversation_id
+        logger.info(f"[SESSION] Registered | user_id={user_id} | conversation_id={conversation_id}")
+    return {"ok": True}
+
+
+@router.post(
+    "/end-conversation",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_end_conversation(http_request: Request):
+    """
+    Called by the ElevenLabs agent when it detects end-of-conversation intent.
+    Stores a signal so the frontend can poll and cut the WebSocket call cleanly.
+    end_call=True is also returned for Twilio/SIP compatibility.
+    """
+    try:
+        body = await http_request.json()
+    except Exception:
+        body = {}
+
+    reason = body.get("reason", "unknown")
+    conversation_id = body.get("conversation_id", "")
+    user_id = body.get("user_id", "")
+
+    # ✅ Fallback: resolve conversation_id from active_sessions using user_id
+    if not conversation_id and user_id:
+        conversation_id = active_sessions.get(user_id, "")
+        if conversation_id:
+            logger.info(f"[END SIGNAL] Resolved via user_id | user_id={user_id} | conversation_id={conversation_id}")
+
+    logger.info(
+        f"[TOOL CALL] end_conversation | "
+        f"reason={reason} | conversation_id={conversation_id}"
+    )
+
+    if conversation_id:
+        end_call_signals[conversation_id] = True
+        logger.info(f"[END SIGNAL] Stored | conversation_id={conversation_id}")
+    else:
+        logger.warning("[END SIGNAL] No conversation_id received — frontend poll will not fire")
+
+    return {
+        "result": "Thank you for calling. Have a great day! Goodbye.",
+        "end_call": True
+    }
+
+
+# ─── Poll Endpoint: Frontend checks this every second ─────────────────────────
+
+@router.get(
+    "/end-signal/{conversation_id}",
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def get_end_signal(conversation_id: str):
+    """
+    Frontend polls this every 1 second during an active call.
+    Returns should_end=True once when agent has triggered end_conversation.
+    Signal is cleared after first read so it only fires once.
+    """
+    should_end = end_call_signals.pop(conversation_id, False)
+    if should_end:
+        logger.info(f"[END SIGNAL] Consumed by frontend | conversation_id={conversation_id}")
+    return {"should_end": should_end}

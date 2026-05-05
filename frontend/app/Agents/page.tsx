@@ -461,6 +461,7 @@ function HomeContent() {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const conversationIdRef = useRef("");
   const agentIdRef = useRef(agentId);
+  const endPollRef = useRef<NodeJS.Timeout | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -780,25 +781,35 @@ if (subUserId) {
           }
 
           const conversation = await Conversation.startSession({
-            agentId,
-            connectionType: "websocket",
-            userId: userId,
-            dynamicVariables: {
-              user_id: userId || "",
-              client_id: userId || "",
-              client_name: "User",
-              conversation_id: "",
-              location_context: locationContext,
-            },
-        onConnect: ({ conversationId: cId }) => {
-          conversationIdRef.current = cId;
-          setConversationId(cId);
-          setStatus("active");
-          setStatusText("CONNECTED");
-          // Best-effort attach to agent playback element for audio-reactive visuals.
-          observeForAgentAudio();
-        },
+  agentId,
+  connectionType: "websocket",
+  userId: userId,
+  dynamicVariables: {
+    user_id: userId || "",
+    client_id: userId || "",
+    client_name: "User",
+    conversation_id: "",
+    location_context: locationContext,
+  },
+      onConnect: ({ conversationId: cId }) => {
+    conversationIdRef.current = cId;
+    setConversationId(cId);
+    setStatus("active");
+    setStatusText("CONNECTED");
+    observeForAgentAudio();
+    // ✅ Register session in backend so end_conversation can find conversation_id
+    if (userId && cId && BACKEND_URL) {
+      fetch(`${BACKEND_URL}/webhook/register-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+        body: JSON.stringify({ user_id: userId, conversation_id: cId }),
+      }).catch(() => {});
+    }
+    // Start polling for agent-triggered end signal
+    startEndPoll(cId);
+  },
         onDisconnect: async (details?: unknown) => {
+          stopEndPoll();
           void details;
           const convId = conversationIdRef.current;
           setStatus("ended");
@@ -833,6 +844,16 @@ if (subUserId) {
       });
 
       conversationRef.current = conversation;
+
+      // ✅ Patch conversation_id — onConnect may have fired before ref was set
+      const cId = conversationIdRef.current;
+      if (cId) {
+        try {
+          (conversationRef.current as any)?.setVariables?.({ conversation_id: cId });
+        } catch (e) {
+          console.warn("setVariables patch failed:", e);
+        }
+      }
     } catch (e: unknown) {
       const error = e instanceof Error ? e : new Error(String(e));
       setStatus("error");
@@ -840,12 +861,43 @@ if (subUserId) {
     }
   }, [agentId, API_KEY, userId, subUserId,downloadAllHistory, attachMicMeter, observeForAgentAudio]);
 
-  const endCall = useCallback(async () => {
-    if (conversationRef.current) {
-      await conversationRef.current.endSession();
-      conversationRef.current = null;
+  const stopEndPoll = useCallback(() => {
+  if (endPollRef.current) {
+    clearInterval(endPollRef.current);
+    endPollRef.current = null;
+  }
+}, []);
+
+const endCall = useCallback(async () => {
+  stopEndPoll();
+  if (conversationRef.current) {
+    await conversationRef.current.endSession();
+    conversationRef.current = null;
+  }
+}, [stopEndPoll]);
+
+const startEndPoll = useCallback((convId: string) => {
+  if (endPollRef.current) clearInterval(endPollRef.current);
+  endPollRef.current = setInterval(async () => {
+    if (!convId) return;
+    try {
+      const res = await fetch(
+        `${BACKEND_URL}/webhook/end-signal/${convId}`,
+        { headers: { "ngrok-skip-browser-warning": "true" } }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.should_end === true) {
+        stopEndPoll();
+        // ✅ Wait 3 seconds so agent finishes speaking closing line before disconnect
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        await endCall();
+      }
+    } catch {
+      // silent — polling failure should not crash the call
     }
-  }, []);
+  }, 1000);
+}, [BACKEND_URL, endCall, stopEndPoll]);
 
   const resetSession = useCallback(() => {
     setStatus("idle");
