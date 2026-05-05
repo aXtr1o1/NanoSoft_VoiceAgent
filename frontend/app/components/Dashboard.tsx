@@ -116,7 +116,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     };
 
     fetchSessionCounts();
-    const interval = setInterval(fetchSessionCounts, 60000);
+    const interval = setInterval(fetchSessionCounts, 30000);
     return () => clearInterval(interval);
   }, [userId, backendUrl, refreshTrigger]);
 
@@ -578,7 +578,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+      <div className="stats-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
         <div
           className="panel"
           style={{

@@ -828,19 +828,19 @@ function DashboardContent() {
     const t = localStorage.getItem('ns_theme');
     if (t === 'dark' || t === 'light') applyTheme(t as 'light' | 'dark');
     else applyTheme('dark');
-  }, []);  
+  }, []);
   useEffect(() => {
     if (isLLMModalOpen && showModelList && searchRef.current) {
       searchRef.current.focus();
     }
   }, [isLLMModalOpen, showModelList]);
   useEffect(() => {
-  if (!userId || !BACKEND_URL) {
-    setDbAgents([]);
-    return;
-  }
-  // agents loaded via refreshAgentData — no duplicate fetch needed here
-}, [userId, BACKEND_URL]);
+    if (!userId || !BACKEND_URL) {
+      setDbAgents([]);
+      return;
+    }
+    // agents loaded via refreshAgentData — no duplicate fetch needed here
+  }, [userId, BACKEND_URL]);
 
   const handleDeleteAgent = (agentId: string) => {
     setConfirmDeleteId(agentId);
@@ -1788,7 +1788,6 @@ function DashboardContent() {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
               <h2 style={{ margin: 0, fontSize: 32, fontWeight: 750, letterSpacing: "-0.03em" }}>Agent Configuration</h2>
-              <button className="settings" style={{ padding: "8px 16px", fontSize: 16 }} onClick={() => setIsConfigModalOpen(false)}>Close</button>
             </div>
 
             <div
@@ -1890,7 +1889,7 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                   <div className="form-row" style={{ marginBottom: 8 }}>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
                     <label style={{ fontSize: 15 }}>Greeting Message</label>
                     <textarea value={greetingMessage} onChange={(e) => setGreetingMessage(e.target.value)} style={{ resize: "none", height: 86, fontSize: 16, padding: 12 }} />
                     <div className="char-count" style={{ fontSize: 12 }}>{greetingMessage.length}/255 characters</div>
