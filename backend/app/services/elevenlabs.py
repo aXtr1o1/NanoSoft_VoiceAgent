@@ -163,6 +163,29 @@ TOOLS = [
             },
             "required": ["query", "user_name", "user_id", "session_id"]
         }
+    },
+    {
+        "name": "end_conversation",
+        "description": "Call this tool when the user clearly wants to end the conversation. Detect intent — not just exact words. Triggers include: bye, goodbye, thank you that's all, we're done, nothing else,",
+        "url": f"{BACKEND_URL}/webhook/end-conversation",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Brief reason why agent is ending the call e.g. user said goodbye or user indicated no further questions."
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
+                },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "user_id"
+                }
+            },
+            "required": ["reason"]
+        }
     }
 ]
 
