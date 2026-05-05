@@ -229,7 +229,7 @@ function MiniAuraOrb({
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
-      const names = ["iTime","iResolution","uAgent0","uAgent1","uAgent2","uUser0","uUser1","uUser2","uTalker"];
+      const names = ["iTime", "iResolution", "uAgent0", "uAgent1", "uAgent2", "uUser0", "uUser1", "uUser2", "uTalker"];
       uniRef.current = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
 
       startRef.current = performance.now();
@@ -294,10 +294,10 @@ function ColorChip({
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ fontSize: 11, color: "var(--muted-2)" }}>{label}</div>
+      <div style={{ fontSize: 15, color: "var(--muted-2)" }}>{label}</div>
       <div style={{ position: "relative", height: 40, borderRadius: 12, border: "1px solid var(--border)", background: "rgba(255,255,255,0.04)", overflow: "hidden" }}>
         <div style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", width: 18, height: 18, borderRadius: 6, background: value, border: "1px solid rgba(255,255,255,0.22)" }} />
-        <div style={{ position: "absolute", left: 38, right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 12, color: "var(--fg)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace", opacity: 0.9 }}>
+        <div style={{ position: "absolute", left: 38, right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 16, color: "var(--fg)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace", opacity: 0.9 }}>
           {value.toUpperCase()}
         </div>
         <input
@@ -354,8 +354,8 @@ function ConfirmationModal({
           boxShadow: "0 10px 40px rgba(0,0,0,0.4)",
         }}
       >
-        <h3 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
-        <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
+        <h3 style={{ margin: "0 0 12px 0", fontSize: 22, fontWeight: 700, color: "var(--fg)" }}>{title}</h3>
+        <p style={{ margin: "0 0 24px 0", fontSize: 16, color: "var(--muted-2)", lineHeight: 1.6 }}>{message}</p>
         <div style={{ display: "flex", gap: 10 }}>
           <button
             onClick={onCancel}
@@ -426,7 +426,10 @@ function DashboardContent() {
   const [isCallingAgent, setIsCallingAgent] = useState(false);
   const [dbAgents, setDbAgents] = useState<DbAgent[]>([]);
   const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
+  const [isCallDropdownOpen, setIsCallDropdownOpen] = useState(false);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
 
   // Reset Agent Configuration form every time the modal opens.
   useEffect(() => {
@@ -741,7 +744,7 @@ function DashboardContent() {
             });
             const themeText = await themeRes.text().catch(() => "");
             console.log("[theme] save response", { ok: themeRes.ok, status: themeRes.status, body: themeText });
-          } catch {}
+          } catch { }
         }
       }
       setDbAgents((prev) => {
@@ -749,14 +752,7 @@ function DashboardContent() {
         return next;
       });
       console.log("Agent saved successfully:", data);
-      // Show a copyable URL that includes the theme token (t=...), so the public page can apply it without backend storage.
-      try {
-        const base = (process.env.NEXT_PUBLIC_DEPLOYED_URL || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "");
-        const params = new URLSearchParams({ agent_id: createdAgentId });
-        showPopupMessage(`Agent saved successfully.\n\nShare URL:\n${base}/Agents?${params.toString()}`);
-      } catch {
-        showPopupMessage("Agent saved successfully.");
-      }
+      showPopupMessage("Agent saved successfully.");
     } catch (error: any) {
       console.error("Save failed:", error);
       let errorMessage = "Failed to save agent. Please try again.";
@@ -832,19 +828,19 @@ function DashboardContent() {
     const t = localStorage.getItem('ns_theme');
     if (t === 'dark' || t === 'light') applyTheme(t as 'light' | 'dark');
     else applyTheme('dark');
-  }, []);  
+  }, []);
   useEffect(() => {
     if (isLLMModalOpen && showModelList && searchRef.current) {
       searchRef.current.focus();
     }
   }, [isLLMModalOpen, showModelList]);
   useEffect(() => {
-  if (!userId || !BACKEND_URL) {
-    setDbAgents([]);
-    return;
-  }
-  // agents loaded via refreshAgentData — no duplicate fetch needed here
-}, [userId, BACKEND_URL]);
+    if (!userId || !BACKEND_URL) {
+      setDbAgents([]);
+      return;
+    }
+    // agents loaded via refreshAgentData — no duplicate fetch needed here
+  }, [userId, BACKEND_URL]);
 
   const handleDeleteAgent = (agentId: string) => {
     setConfirmDeleteId(agentId);
@@ -933,9 +929,9 @@ function DashboardContent() {
         const list = Array.isArray(data?.models) ? data.models : [];
         setModels(list);
         if (list.length > 0 && !selectedLLM) {
-          const geminiDefault = list.find((m: ModelOption) => 
-            m.name.toLowerCase().includes("gemini") && 
-            m.name.toLowerCase().includes("flash") && 
+          const geminiDefault = list.find((m: ModelOption) =>
+            m.name.toLowerCase().includes("gemini") &&
+            m.name.toLowerCase().includes("flash") &&
             m.name.toLowerCase().includes("lite")
           ) || list[0];
           setSelectedLLM(geminiDefault.name);
@@ -1006,6 +1002,7 @@ function DashboardContent() {
   const canCreateAgent = getMissingRequiredFields().length === 0;
 
   const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history' | 'logs'>('dashboard');
+  const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const [showLogin, setShowLogin] = useState(true);
 
   useEffect(() => {
@@ -1084,8 +1081,35 @@ function DashboardContent() {
           onCancel={() => setConfirmDeleteId(null)}
         />
       )}
-      <main className={`NanoSoft-root ${isLLMModalOpen ? 'modal-open' : ''} ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
-        <aside className="NanoSoft-sidebar" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      <main className={`NanoSoft-root user-responsive ${isMobileMenuOpen ? 'mobile-menu-open' : ''} ${isLLMModalOpen ? 'modal-open' : ''} ${theme === 'dark' ? 'theme-dark' : 'theme-light'}`}>
+        {/* Mobile Header with Hamburger */}
+        <div className="mobile-top-bar" style={{ display: 'none' }}>
+          <div className="logo">◈</div>
+          <button
+            className="hamburger-btn"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            aria-label="Toggle menu"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {isMobileMenuOpen ? (
+                <path d="M18 6L6 18M6 6l12 12" />
+              ) : (
+                <path d="M4 12h16M4 6h16M4 18h16" />
+              )}
+            </svg>
+          </button>
+        </div>
+
+        {/* Overlay for mobile menu */}
+        {isMobileMenuOpen && (
+          <div
+            className="mobile-overlay"
+            onClick={() => setIsMobileMenuOpen(false)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 140, backdropFilter: 'blur(4px)' }}
+          />
+        )}
+
+        <aside className={`NanoSoft-sidebar ${isMobileMenuOpen ? 'open' : ''}`} style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
           <div className="sidebar-top" style={{ position: 'relative' }}>
             <div style={{ position: 'absolute', top: 8, right: 8 }}>
               <button
@@ -1107,25 +1131,27 @@ function DashboardContent() {
                 )}
               </button>
             </div>
-            <div className="logo">◈</div>
-            <div className="brand">NanoSoft VoiceAgent</div>
-            <div className="subtitle">Automate customer conversations with AI</div>
+            <div className="logo hide-on-mobile">◈</div>
+            <div className="logo-mobile" style={{ display: 'none' }}>◈</div>
+            <div className="brand hide-on-mobile">NanoSoft VoiceAgent</div>
+            <div className="subtitle hide-on-mobile">Automate customer conversations with AI</div>
           </div>
 
           <nav className="sidebar-nav">
-            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>Dashboard</button>
+            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setDashboardRefreshTrigger(prev => prev + 1); refreshAgentData(); setIsMobileMenuOpen(false); }}>Dashboard</button>
             <button
               className={`nav-item ${view === 'config' ? 'active' : ''}`}
               onClick={() => {
                 setView('config');
                 refreshAgentData();
+                setIsMobileMenuOpen(false);
               }}
             >
               Agent
             </button>
-            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => setView('knowledge')}>Knowledge Base</button>
-            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>History</button>
-            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => setView('logs')}>Logs</button>
+            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => { setView('knowledge'); setIsMobileMenuOpen(false); }}>Knowledge Base</button>
+            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); setIsMobileMenuOpen(false); }}>History</button>
+            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => { setView('logs'); setIsMobileMenuOpen(false); }}>Logs</button>
 
           </nav>
 
@@ -1253,7 +1279,7 @@ function DashboardContent() {
           </header>
 
           {view === 'config' ? (
-            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
+            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
           ) : view === 'knowledge' ? (
             <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
           ) : view === 'history' ? (
@@ -1263,7 +1289,7 @@ function DashboardContent() {
           ) : view === 'logs' ? (
             <Logs userId={userId} backendUrl={BACKEND_URL || ""} agents={dbAgents} />
           ) : (
-            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} />
+            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
           )}
         </section>
       </main>
@@ -1733,61 +1759,65 @@ function DashboardContent() {
       {/* Agent Configuration Modal */}
       {isConfigModalOpen && (
         <div
+          className="hide-scrollbar"
           style={{
             position: "fixed",
             inset: 0,
             display: "flex",
-            alignItems: "stretch",
+            alignItems: "flex-start",
             justifyContent: "center",
             background: "var(--bg)",
             zIndex: 150,
+            overflowY: "auto",
+            padding: "20px 0",
           }}
         >
           <div
+            className="agent-config-wrapper"
             style={{
-              width: "min(1700px, calc(100vw - 28px))",
-              height: "calc(100vh - 28px)",
-              margin: "14px",
+              width: "1850px",
+              height: "fit-content",
               display: "flex",
               flexDirection: "column",
-              gap: 12,
+              gap: 8,
+              transform: "scale(0.85)",
+              transformOrigin: "top center",
+              margin: "0 auto",
+              marginBottom: "-160px",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0, fontSize: 30, fontWeight: 750, letterSpacing: "-0.03em" }}>Agent Configuration</h2>
-              <button className="settings" onClick={() => setIsConfigModalOpen(false)}>Close</button>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <h2 style={{ margin: 0, fontSize: 32, fontWeight: 750, letterSpacing: "-0.03em" }}>Agent Configuration</h2>
             </div>
 
             <div
-              className="panel"
+              className="panel agent-config-container"
               style={{
-                flex: 1,
-                minHeight: 0,
-                padding: 14,
+                padding: "8px 12px",
                 display: "grid",
-                gridTemplateColumns: "420px 1fr 520px",
-                gap: 14,
+                gridTemplateColumns: "340px 1fr 440px",
+                gap: 8,
                 ...(getFieldGlowStyle(["user_id"]) || {}),
               }}
             >
               {/* Left column */}
               <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
                 <div className="panel" style={{ padding: 14, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-                  <h3>Model & Behaviour</h3>
-                  <div className="form-row" style={getFieldGlowStyle(["name"])}>
-                    <label>Agent Name</label>
-                    <input type="text" value={agentName} onChange={(e) => setAgentName(e.target.value)} placeholder="Enter agent name" />
+                  <h3 style={{ fontSize: 18, marginBottom: 8 }}>Model & Behaviour</h3>
+                  <div className="form-row" style={{ ...getFieldGlowStyle(["name"]), marginBottom: 8 }}>
+                    <label style={{ fontSize: 15 }}>Agent Name</label>
+                    <input type="text" value={agentName} onChange={(e) => setAgentName(e.target.value)} style={{ padding: "10px 14px", fontSize: 16 }} placeholder="Enter agent name" />
                   </div>
 
-                  <div className="form-row">
-                    <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: "var(--muted-2)" }}>Language</label>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500, color: "var(--muted-2)", fontSize: 15 }}>Language</label>
                     <div style={{ position: "relative" }}>
                       <button
                         type="button"
                         onClick={() => { setIsLanguageMenuOpen(!isLanguageMenuOpen); setIsGreetingModeMenuOpen(false); }}
                         style={{
                           width: "100%",
-                          padding: "10px 12px",
+                          padding: "10px 14px",
                           borderRadius: 8,
                           border: "1px solid var(--border)",
                           background: "var(--surface)",
@@ -1797,10 +1827,11 @@ function DashboardContent() {
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          fontSize: 16,
                         }}
                       >
                         {languages.find(l => l.language === language)?.name || (isLanguagesLoading ? "Loading..." : language || "Select Language")}
-                        <span style={{ fontSize: 10, opacity: 0.5 }}>{isLanguageMenuOpen ? "▲" : "▼"}</span>
+                        <span style={{ fontSize: 9, opacity: 0.5 }}>{isLanguageMenuOpen ? "▲" : "▼"}</span>
                       </button>
                       {isLanguageMenuOpen && (
                         <div className="hide-scrollbar" style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 200, marginTop: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "var(--shadow)", maxHeight: 240, overflowY: "auto", padding: 6, backdropFilter: "blur(10px)" }}>
@@ -1818,15 +1849,15 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                  <div className="form-row">
-                    <label style={{ display: "block", marginBottom: 6, fontWeight: 500, color: "var(--muted-2)" }}>Greeting Mode</label>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500, color: "var(--muted-2)", fontSize: 15 }}>Greeting Mode</label>
                     <div style={{ position: "relative" }}>
                       <button
                         type="button"
                         onClick={() => { setIsGreetingModeMenuOpen(!isGreetingModeMenuOpen); setIsLanguageMenuOpen(false); }}
                         style={{
                           width: "100%",
-                          padding: "10px 12px",
+                          padding: "10px 14px",
                           borderRadius: 8,
                           border: "1px solid var(--border)",
                           background: "var(--surface)",
@@ -1836,10 +1867,11 @@ function DashboardContent() {
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
+                          fontSize: 16,
                         }}
                       >
                         {greetingMode}
-                        <span style={{ fontSize: 10, opacity: 0.5 }}>{isGreetingModeMenuOpen ? "▲" : "▼"}</span>
+                        <span style={{ fontSize: 9, opacity: 0.5 }}>{isGreetingModeMenuOpen ? "▲" : "▼"}</span>
                       </button>
                       {isGreetingModeMenuOpen && (
                         <div className="hide-scrollbar" style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 200, marginTop: 4, background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, boxShadow: "var(--shadow)", padding: 6, backdropFilter: "blur(10px)" }}>
@@ -1857,10 +1889,10 @@ function DashboardContent() {
                     </div>
                   </div>
 
-                  <div className="form-row">
-                    <label>Greeting Message</label>
-                    <textarea value={greetingMessage} onChange={(e) => setGreetingMessage(e.target.value)} style={{ resize: "none", height: 86 }} />
-                    <div className="char-count">{greetingMessage.length}/255 characters</div>
+                  <div className="form-row" style={{ marginBottom: 8 }}>
+                    <label style={{ fontSize: 15 }}>Greeting Message</label>
+                    <textarea value={greetingMessage} onChange={(e) => setGreetingMessage(e.target.value)} style={{ resize: "none", height: 86, fontSize: 16, padding: 12 }} />
+                    <div className="char-count" style={{ fontSize: 12 }}>{greetingMessage.length}/255 characters</div>
                   </div>
 
                   <div style={{ height: 1, background: "var(--border)", opacity: 0.9, marginTop: 14 }} />
@@ -1869,7 +1901,7 @@ function DashboardContent() {
                     <div style={{ fontSize: 12, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Voices</div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 800, fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        <div style={{ fontWeight: 800, fontSize: 16, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {selectedVoice?.name || (isVoicesLoading ? "Loading voices..." : "No voices found")}
                         </div>
                         <div style={{ fontSize: 12, color: "var(--muted-2)" }}>
@@ -1897,20 +1929,20 @@ function DashboardContent() {
               <div style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
                 <div className="panel" style={{ flex: 1, minHeight: 0, padding: 14, display: "flex", flexDirection: "column" }}>
                   <h3>System Prompt</h3>
-                  <div className="behaviour-box" style={{ ...(getFieldGlowStyle(["system_prompt"]) || {}), flex: 0.55, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                    <p><strong>Rules and Tone</strong></p>
+                  <div className="behaviour-box" style={{ ...(getFieldGlowStyle(["system_prompt"]) || {}), display: "flex", flexDirection: "column", marginBottom: 4 }}>
+                    <p style={{ fontSize: 15, marginBottom: 8 }}><strong>Rules and Tone</strong></p>
                     <textarea
                       className="behaviour-textarea"
                       value={rulesAndTone}
                       onChange={(e) => setRulesAndTone(e.target.value)}
-                      style={{ minHeight: 0, height: "100%", resize: "none" }}
+                      style={{ height: 260, resize: "none", fontSize: 16, padding: 14 }}
                     />
-                    <div className="char-count">{rulesAndTone.length}/2000 characters</div>
+                    <div className="char-count" style={{ fontSize: 12, marginTop: 4 }}>{rulesAndTone.length}/2000 characters</div>
                   </div>
 
-                  <div className="panel" style={{ marginTop: 12, padding: 12, borderRadius: 12, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}), background: "var(--surface)" }}>
+                  <div className="panel" style={{ marginTop: 12, padding: 14, borderRadius: 12, ...(getFieldGlowStyle(["knowledge_base_id"]) || {}), background: "var(--surface)", border: "1px solid var(--border)" }}>
                     <h3 style={{ marginBottom: 10 }}>Knowledge Base</h3>
-                    <div className="hide-scrollbar" style={{ maxHeight: 240, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div className="hide-scrollbar" style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
                       {knowledgeBases.map((kb) => {
                         const isSelected = selectedKnowledgeBaseIds.includes(kb.elevenlabs_kb_id);
                         return (
@@ -1920,11 +1952,11 @@ function DashboardContent() {
                             style={{
                               width: "100%",
                               textAlign: "left",
-                              padding: "10px 12px",
+                              padding: "12px 14px",
                               borderRadius: 10,
                               border: isSelected ? "1px solid var(--fg)" : "1px solid var(--border)",
                               background: isSelected ? "var(--surface-2)" : "var(--bg)",
-                              fontSize: 14,
+                              fontSize: 16,
                               cursor: "pointer",
                               display: "flex",
                               justifyContent: "space-between",
@@ -1960,9 +1992,9 @@ function DashboardContent() {
                     <ColorChip label="Background From" value={agentBgFrom} onChange={setAgentBgFrom} />
                     <ColorChip label="Background To" value={agentBgTo} onChange={setAgentBgTo} />
                     <div className="form-row" style={{ gridColumn: "1 / -1", marginTop: 0 }}>
-                      <label>Gradient Angle</label>
+                      <label style={{ fontSize: 15 }}>Gradient Angle</label>
                       <input type="range" min={0} max={360} step={1} value={agentBgAngle} onChange={(e) => setAgentBgAngle(parseInt(e.target.value, 10))} />
-                      <div className="char-count">{agentBgAngle}°</div>
+                      <div className="char-count" style={{ fontSize: 12 }}>{agentBgAngle}°</div>
                     </div>
                     <div style={{ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
                       <ColorChip
@@ -2005,10 +2037,11 @@ function DashboardContent() {
                       />
                     </div>
                     <div className="form-row" style={{ gridColumn: "1 / -1", marginTop: 0 }}>
-                      <label>Logo (optional)</label>
+                      <label style={{ fontSize: 15 }}>Logo (optional)</label>
                       <input
                         type="file"
                         accept="image/*"
+                        style={{ fontSize: 15 }}
                         onChange={(e) => {
                           const f = e.target.files?.[0];
                           if (!f) return;
@@ -2031,7 +2064,7 @@ function DashboardContent() {
                         type="button"
                         className="settings"
                         onClick={() => setPreviewTalker("agent")}
-                        style={{ padding: "6px 10px", opacity: previewTalker === "agent" ? 1 : 0.65, borderColor: previewTalker === "agent" ? "var(--border-2)" : "var(--border)" }}
+                        style={{ padding: "8px 12px", fontSize: 14, opacity: previewTalker === "agent" ? 1 : 0.65, borderColor: previewTalker === "agent" ? "var(--border-2)" : "var(--border)" }}
                       >
                         Agent
                       </button>
@@ -2039,250 +2072,249 @@ function DashboardContent() {
                         type="button"
                         className="settings"
                         onClick={() => setPreviewTalker("user")}
-                        style={{ padding: "6px 10px", opacity: previewTalker === "user" ? 1 : 0.65, borderColor: previewTalker === "user" ? "var(--border-2)" : "var(--border)" }}
+                        style={{ padding: "8px 12px", fontSize: 14, opacity: previewTalker === "user" ? 1 : 0.65, borderColor: previewTalker === "user" ? "var(--border-2)" : "var(--border)" }}
                       >
                         User
                       </button>
                     </div>
 
-                  <div
-                    style={{
-                      flex: 1,
-                      minHeight: 320,
-                      borderRadius: 16,
-                      border: "1px solid var(--border)",
-                      overflow: "hidden",
-                      background: `linear-gradient(${agentBgAngle}deg, ${agentBgFrom}, ${agentBgTo})`,
-                      position: "relative",
-                    }}
-                  >
-                    <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap');`}</style>
-                    <div
-                      aria-hidden
-                      style={{
-                        position: "absolute",
-                        inset: 0,
-                        pointerEvents: "none",
-                        opacity: 0.45,
-                        backgroundImage:
-                          "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E\")",
-                      }}
-                    />
-                    <div
-                      aria-hidden
-                      style={{
-                        position: "absolute",
-                        width: 180,
-                        height: 180,
-                        top: -60,
-                        left: -50,
-                        borderRadius: "50%",
-                        filter: "blur(48px)",
-                        background: "radial-gradient(circle, rgba(160,126,200,0.14) 0%, transparent 70%)",
-                        pointerEvents: "none",
-                      }}
-                    />
-                    <div
-                      aria-hidden
-                      style={{
-                        position: "absolute",
-                        width: 160,
-                        height: 160,
-                        bottom: -40,
-                        right: -40,
-                        borderRadius: "50%",
-                        filter: "blur(44px)",
-                        background: "radial-gradient(circle, rgba(126,184,212,0.11) 0%, transparent 70%)",
-                        pointerEvents: "none",
-                      }}
-                    />
-
                     <div
                       style={{
+                        flex: 1,
+                        minHeight: 320,
+                        borderRadius: 16,
+                        border: "1px solid var(--border)",
+                        overflow: "hidden",
+                        background: `linear-gradient(${agentBgAngle}deg, ${agentBgFrom}, ${agentBgTo})`,
                         position: "relative",
-                        zIndex: 1,
-                        height: "100%",
-                        minHeight: 300,
-                        display: "grid",
-                        gridTemplateRows: "auto 1fr auto",
-                        padding: "14px 14px 12px",
-                        fontFamily: "'DM Sans', system-ui, sans-serif",
-                        color: "#f0ede8",
-                        boxSizing: "border-box",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                          {agentLogoDataUrl ? (
-                            <img
-                              src={agentLogoDataUrl}
-                              alt=""
+                      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap');`}</style>
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          pointerEvents: "none",
+                          opacity: 0.45,
+                          backgroundImage:
+                            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E\")",
+                        }}
+                      />
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          width: 180,
+                          height: 180,
+                          top: -60,
+                          left: -50,
+                          borderRadius: "50%",
+                          filter: "blur(48px)",
+                          background: "radial-gradient(circle, rgba(160,126,200,0.14) 0%, transparent 70%)",
+                          pointerEvents: "none",
+                        }}
+                      />
+                      <div
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          width: 160,
+                          height: 160,
+                          bottom: -40,
+                          right: -40,
+                          borderRadius: "50%",
+                          filter: "blur(44px)",
+                          background: "radial-gradient(circle, rgba(126,184,212,0.11) 0%, transparent 70%)",
+                          pointerEvents: "none",
+                        }}
+                      />
+
+                      <div
+                        style={{
+                          position: "relative",
+                          zIndex: 1,
+                          height: "100%",
+                          minHeight: 300,
+                          display: "grid",
+                          gridTemplateRows: "auto 1fr auto",
+                          padding: "14px 14px 12px",
+                          fontFamily: "'DM Sans', system-ui, sans-serif",
+                          color: "#f0ede8",
+                          boxSizing: "border-box",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                            {agentLogoDataUrl ? (
+                              <img
+                                src={agentLogoDataUrl}
+                                alt=""
+                                style={{
+                                  width: 16,
+                                  height: 16,
+                                  borderRadius: 5,
+                                  objectFit: "cover",
+                                  border: "1px solid rgba(255,255,255,0.16)",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: "50%",
+                                  background: "#c8a96e",
+                                  boxShadow: "0 0 6px #c8a96e",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.28em", whiteSpace: "nowrap" }}>NANOSOFT</span>
+                            <div style={{ width: 1, height: 11, background: "rgba(255,255,255,0.15)", flexShrink: 0 }} />
+                            <span
                               style={{
-                                width: 16,
-                                height: 16,
-                                borderRadius: 5,
-                                objectFit: "cover",
-                                border: "1px solid rgba(255,255,255,0.16)",
-                                flexShrink: 0,
+                                fontSize: 8,
+                                fontWeight: 300,
+                                letterSpacing: "0.16em",
+                                color: "rgba(240,237,232,0.42)",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                maxWidth: 120,
                               }}
-                            />
-                          ) : (
+                            >
+                              {(agentName || "Voice Agent").toUpperCase()}
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 500,
+                                letterSpacing: "0.08em",
+                                padding: "3px 9px",
+                                border: "1px solid rgba(255,255,255,0.09)",
+                                borderRadius: 100,
+                                background: "rgba(255,255,255,0.05)",
+                              }}
+                            >
+                              0:12
+                            </span>
                             <div
                               style={{
-                                width: 5,
-                                height: 5,
-                                borderRadius: "50%",
-                                background: "#c8a96e",
-                                boxShadow: "0 0 6px #c8a96e",
-                                flexShrink: 0,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 5,
+                                padding: "4px 10px",
+                                borderRadius: 100,
+                                background: "rgba(255,255,255,0.04)",
+                                border: "1px solid rgba(255,255,255,0.07)",
                               }}
-                            />
-                          )}
-                          <span style={{ fontSize: 9, fontWeight: 500, letterSpacing: "0.28em", whiteSpace: "nowrap" }}>NANOSOFT</span>
-                          <div style={{ width: 1, height: 11, background: "rgba(255,255,255,0.15)", flexShrink: 0 }} />
-                          <span
-                            style={{
-                              fontSize: 8,
-                              fontWeight: 300,
-                              letterSpacing: "0.16em",
-                              color: "rgba(240,237,232,0.42)",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                              maxWidth: 120,
-                            }}
-                          >
-                            {(agentName || "Voice Agent").toUpperCase()}
-                          </span>
+                            >
+                              <div
+                                style={{
+                                  width: 4,
+                                  height: 4,
+                                  borderRadius: "50%",
+                                  background: "#7eb8d4",
+                                  boxShadow: "0 0 5px #7eb8d4",
+                                }}
+                              />
+                              <span
+                                style={{
+                                  fontSize: 8,
+                                  letterSpacing: "0.18em",
+                                  color: "#7eb8d4",
+                                  textTransform: "uppercase",
+                                }}
+                              >
+                                CONNECTED
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                          <span
+
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 0, padding: "4px 0" }}>
+                          <h2
                             style={{
-                              fontSize: 11,
-                              fontWeight: 500,
-                              letterSpacing: "0.08em",
-                              padding: "3px 9px",
-                              border: "1px solid rgba(255,255,255,0.09)",
-                              borderRadius: 100,
-                              background: "rgba(255,255,255,0.05)",
+                              margin: 0,
+                              fontSize: "clamp(1.15rem, 3.2vw, 1.65rem)",
+                              fontWeight: 800,
+                              letterSpacing: "-0.02em",
+                              lineHeight: 1.05,
+                              textAlign: "center",
+                              textShadow: "0 1px 18px rgba(0,0,0,0.35)",
                             }}
                           >
-                            0:12
-                          </span>
+                            {agentName || "Voice Agent"}
+                          </h2>
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: 8,
+                              fontWeight: 400,
+                              letterSpacing: "0.2em",
+                              color: "rgba(240,237,232,0.42)",
+                              textTransform: "uppercase",
+                              textAlign: "center",
+                              maxWidth: 220,
+                              lineHeight: 1.35,
+                            }}
+                          >
+                            {greetingMessage.length > 90 ? `${greetingMessage.slice(0, 90).trim()}…` : greetingMessage || "Tap the orb to begin your session."}
+                          </p>
+                          <div style={{ marginTop: 4, flexShrink: 0 }}>
+                            <div style={{ width: 112, height: 112, position: "relative" }}>
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  inset: 0,
+                                  borderRadius: "50%",
+                                  border: "1px solid rgba(255,255,255,0.14)",
+                                  overflow: "hidden",
+                                  boxShadow: `0 0 22px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}66, 0 0 64px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}26`,
+                                }}
+                              >
+                                <MiniAuraOrb size={112} agentColors={agentOrbColors} userColors={userOrbColors} talker={previewTalker} />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
                           <div
                             style={{
                               display: "flex",
                               alignItems: "center",
-                              gap: 5,
-                              padding: "4px 10px",
+                              gap: 14,
+                              padding: "7px 16px",
+                              border: "1px solid rgba(255,255,255,0.08)",
                               borderRadius: 100,
-                              background: "rgba(255,255,255,0.04)",
-                              border: "1px solid rgba(255,255,255,0.07)",
+                              background: "rgba(255,255,255,0.05)",
                             }}
                           >
-                            <div
-                              style={{
-                                width: 4,
-                                height: 4,
-                                borderRadius: "50%",
-                                background: "#7eb8d4",
-                                boxShadow: "0 0 5px #7eb8d4",
-                              }}
-                            />
-                            <span
-                              style={{
-                                fontSize: 8,
-                                letterSpacing: "0.18em",
-                                color: "#7eb8d4",
-                                textTransform: "uppercase",
-                              }}
-                            >
-                              CONNECTED
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 0, padding: "4px 0" }}>
-                        <h2
-                          style={{
-                            margin: 0,
-                            fontSize: "clamp(1.15rem, 3.2vw, 1.65rem)",
-                            fontWeight: 800,
-                            letterSpacing: "-0.02em",
-                            lineHeight: 1.05,
-                            textAlign: "center",
-                            textShadow: "0 1px 18px rgba(0,0,0,0.35)",
-                          }}
-                        >
-                          {agentName || "Voice Agent"}
-                        </h2>
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: 8,
-                            fontWeight: 400,
-                            letterSpacing: "0.2em",
-                            color: "rgba(240,237,232,0.42)",
-                            textTransform: "uppercase",
-                            textAlign: "center",
-                            maxWidth: 220,
-                            lineHeight: 1.35,
-                          }}
-                        >
-                          {greetingMessage.length > 90 ? `${greetingMessage.slice(0, 90).trim()}…` : greetingMessage || "Tap the orb to begin your session."}
-                        </p>
-                        <div style={{ marginTop: 4, flexShrink: 0 }}>
-                          <div style={{ width: 112, height: 112, position: "relative" }}>
-                            <div
-                              style={{
-                                position: "absolute",
-                                inset: 0,
-                                borderRadius: "50%",
-                                border: "1px solid rgba(255,255,255,0.14)",
-                                overflow: "hidden",
-                                boxShadow: `0 0 22px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}66, 0 0 64px ${previewTalker === "user" ? userOrbColors[0] : agentOrbColors[0]}26`,
-                              }}
-                            >
-                              <MiniAuraOrb size={112} agentColors={agentOrbColors} userColors={userOrbColors} talker={previewTalker} />
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 14, fontWeight: 500, letterSpacing: "0.04em" }}>0:12</span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Duration</span>
+                            </div>
+                            <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 12, letterSpacing: "0.06em", fontWeight: 500 }}>a1b2c3d4…</span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Session ID</span>
+                            </div>
+                            <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
+                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                              <span style={{ fontSize: 13, fontWeight: 500, textTransform: "capitalize" }}>
+                                {previewTalker === "user" ? "Listening" : "Speaking"}
+                              </span>
+                              <span style={{ fontSize: 9, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Mode</span>
                             </div>
                           </div>
                         </div>
                       </div>
-
-                      <div style={{ display: "flex", justifyContent: "center", paddingTop: 4 }}>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 14,
-                            padding: "7px 16px",
-                            border: "1px solid rgba(255,255,255,0.08)",
-                            borderRadius: 100,
-                            background: "rgba(255,255,255,0.05)",
-                            backdropFilter: "blur(12px)",
-                          }}
-                        >
-                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                            <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.04em" }}>0:12</span>
-                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Duration</span>
-                          </div>
-                          <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
-                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                            <span style={{ fontSize: 10, letterSpacing: "0.06em", fontWeight: 500 }}>a1b2c3d4…</span>
-                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Session ID</span>
-                          </div>
-                          <div style={{ width: 1, height: 22, background: "rgba(255,255,255,0.08)" }} />
-                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                            <span style={{ fontSize: 11, fontWeight: 500, textTransform: "capitalize" }}>
-                              {previewTalker === "user" ? "Listening" : "Speaking"}
-                            </span>
-                            <span style={{ fontSize: 7, letterSpacing: "0.22em", color: "rgba(240,237,232,0.42)", textTransform: "uppercase" }}>Mode</span>
-                          </div>
-                        </div>
-                      </div>
                     </div>
-                  </div>
                   </div>
                 </div>
               </div>
@@ -2292,34 +2324,30 @@ function DashboardContent() {
       )}
 
       {isPopupOpen && (
-        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.34)', zIndex: 95, padding: 20 }}>
+        <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)', zIndex: 999, padding: 20, backdropFilter: 'blur(8px)' }}>
           <div
             style={{
-              width: 'min(520px, 92vw)',
+              width: 'min(420px, 92vw)',
               background: 'var(--bg)',
               border: '1px solid var(--border)',
-              borderRadius: 16,
-              padding: '18px 20px',
+              borderRadius: 20,
+              padding: '30px',
               color: 'var(--fg)',
-              boxShadow: 'var(--shadow)',
-              fontFamily: "'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif",
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+              textAlign: 'center',
+              fontFamily: "'Segoe UI', 'Inter', system-ui, sans-serif",
             }}
           >
-            <div style={{ fontSize: 22, fontWeight: 600, marginBottom: 8 }}>Message</div>
-            <div style={{ fontSize: 15, color: 'var(--muted)', lineHeight: 1.5 }}>{popupMessage}</div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+            <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 24, lineHeight: 1.5, textAlign: 'left' }}>{popupMessage}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 onClick={() => setIsPopupOpen(false)}
+                className="call-Agent"
                 style={{
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface-2)',
-                  color: 'var(--fg)',
-                  borderRadius: 999,
-                  padding: '8px 18px',
+                  padding: '8px 24px',
                   fontSize: 14,
                   fontWeight: 700,
-                  cursor: 'pointer',
                 }}
               >
                 OK

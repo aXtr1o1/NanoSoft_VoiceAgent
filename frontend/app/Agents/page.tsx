@@ -1391,13 +1391,6 @@ const startEndPoll = useCallback((convId: string) => {
             </div>
             <div className="meta-divider" />
             <div className="meta-item">
-              <span className="meta-value" style={{ fontSize: 11, letterSpacing: "0.05em" }}>
-                {conversationId ? `${conversationId.slice(0,8)}…` : "—"}
-              </span>
-              <span className="meta-key">Session ID</span>
-            </div>
-            <div className="meta-divider" />
-            <div className="meta-item">
               <span className="meta-value" style={{ textTransform: "capitalize" }}>
                 {isActive
                   ? status === "agent_speaking" ? "Speaking"
