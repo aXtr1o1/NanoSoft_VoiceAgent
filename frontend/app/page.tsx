@@ -428,12 +428,16 @@ function DashboardContent() {
   const [isDbAgentsLoading, setIsDbAgentsLoading] = useState(false);
   const [isCallDropdownOpen, setIsCallDropdownOpen] = useState(false);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [editingAgentId, setEditingAgentId] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
 
-  // Reset Agent Configuration form every time the modal opens.
+  // Reset Agent Configuration form every time the modal opens, UNLESS we are editing.
   useEffect(() => {
-    if (!isConfigModalOpen) return;
+    // If modal is closed, or if we have an ID (EDIT MODE), do NOT reset.
+    if (!isConfigModalOpen || (editingAgentId && editingAgentId !== "")) {
+      return;
+    }
     setLanguage(DEFAULT_LANGUAGE);
     setAgentName(DEFAULT_AGENT_NAME);
     setGreetingMode(DEFAULT_GREETING_MODE);
@@ -451,10 +455,19 @@ function DashboardContent() {
 
     // Don't carry over KB selections between opens
     setSelectedKnowledgeBaseIds([]);
-  }, [isConfigModalOpen]);
+  }, [isConfigModalOpen, editingAgentId]);
 
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [showValidationGlow, setShowValidationGlow] = useState(false);
+
+  const closeConfigModal = () => {
+    setIsConfigModalOpen(false);
+    setEditingAgentId(null);
+    setMissingFields([]);
+    setShowValidationGlow(false);
+  };
+
+
   const handleSelectLLM = (name: string) => {
     console.log("Selected LLM", name);
   };
@@ -559,7 +572,7 @@ function DashboardContent() {
   const [isLanguageMenuOpen, setIsLanguageMenuOpen] = useState(false);
   const [isGreetingModeMenuOpen, setIsGreetingModeMenuOpen] = useState(false);
 
-  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
+  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000/voiceagent-backend";
   const DEPLOYED_URL = process.env.NEXT_PUBLIC_DEPLOYED_URL || "";
 
   const refreshAgentData = useCallback(() => {
@@ -635,22 +648,33 @@ function DashboardContent() {
   const getMissingRequiredFields = () => {
     const missing: string[] = [];
 
-    if (!userId) missing.push("user_id");
-    if (!agentName.trim()) missing.push("name");
-    if (!rulesAndTone.trim()) missing.push("system_prompt");
-    if (!selectedVoiceId) missing.push("voice_id");
+    if (!userId) missing.push("User ID");
+    if (!agentName.trim()) missing.push("Agent Name");
+    if (!rulesAndTone.trim()) missing.push("System Prompt");
+    if (!selectedVoiceId) missing.push("Voice");
+    if (!selectedLLMId) missing.push("Model");
 
     return missing;
   };
 
   const showRequiredFieldsWarning = (missing: string[]) => {
-    setMissingFields(missing);
+    // Map internal keys to user-friendly names for the glow
+    const glowKeys = missing.map(m => {
+      if (m === "Agent Name") return "name";
+      if (m === "System Prompt") return "system_prompt";
+      if (m === "Voice") return "voice_id";
+      if (m === "Model") return "selected_llm";
+      return m.toLowerCase();
+    });
+
+    setMissingFields(glowKeys);
     setShowValidationGlow(true);
+    showPopupMessage(`Missing required fields: ${missing.join(", ")}`);
+
     setTimeout(() => {
       setShowValidationGlow(false);
       setMissingFields([]);
-    }, 1500);
-    setView("config");
+    }, 2500);
   };
 
   const requiredGlowStyle = showValidationGlow
@@ -667,12 +691,99 @@ function DashboardContent() {
     return isMissing ? requiredGlowStyle : undefined;
   };
 
+  const onEditAgentTriggered = async (agent: any) => {
+    console.log("[Edit] Triggered for agent:", agent);
+    
+    // 1. Set the database ID for the PATCH request later
+    setEditingAgentId(agent.id);
+    setAgentName(agent.name);
+    
+    // 2. Open modal immediately
+    setIsConfigModalOpen(true);
+    
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // 3. Fetch full details and fill the rest of the form
+    try {
+      const targetId = agent.id;
+      if (!targetId) {
+        console.warn("[Edit] No agent.id found");
+        return;
+      }
+
+      const fetchUrl = `${BACKEND_URL}/agents/${targetId}?user_id=${encodeURIComponent(userId || "")}`;
+      console.log(`[Edit] Fetching from: ${fetchUrl}`);
+      
+      const resp = await fetch(fetchUrl, {
+        headers: createUserHeader(userId || ""),
+      });
+      
+      console.log(`[Edit] Response status: ${resp.status}`);
+      
+      if (resp.ok) {
+        const details = await resp.json();
+        console.log("[Edit] Received details:", details);
+        
+        // Update states with fetched details
+        setLanguage(details.language || DEFAULT_LANGUAGE);
+        
+        // Map backend fields to frontend state
+        // Note: Backend might use different names, we handle common fallbacks
+        const promptValue = details.system_prompt || details.admin_custom_prompt || DEFAULT_RULES_AND_TONE;
+        setRulesAndTone(promptValue);
+        
+        const greetingValue = details.greeting_message || details.first_message || details.greeting || DEFAULT_GREETING_MESSAGE;
+        setGreetingMessage(greetingValue);
+        
+        setGreetingMode(details.greeting_mode || DEFAULT_GREETING_MODE);
+        
+        // Knowledge Bases
+        if (Array.isArray(details.knowledge_base_ids)) {
+          setSelectedKnowledgeBaseIds(details.knowledge_base_ids);
+        } else if (details.knowledge_base_id) {
+          setSelectedKnowledgeBaseIds([details.knowledge_base_id]);
+        }
+
+        // Voice & Model
+        setSelectedVoiceId(details.voice_id || "");
+        setSelectedLLMId(details.selected_llm || details.model || "");
+        
+        // LLM settings
+        setTemperature(details.temperature ?? 0.2);
+        setThinkingBudget(!!details.thinking_budget);
+        setTokenLimit(details.token_limit ?? -1);
+
+        // UI Theme
+        if (details.ui_theme) {
+          try {
+            const theme = typeof details.ui_theme === 'string' ? JSON.parse(details.ui_theme) : details.ui_theme;
+            setAgentBgFrom(theme.bg_from || DEFAULT_BG_FROM);
+            setAgentBgTo(theme.bg_to || DEFAULT_BG_TO);
+            setAgentBgAngle(theme.bg_angle || DEFAULT_BG_ANGLE);
+            setAgentOrbColors(theme.agent_aura || DEFAULT_AGENT_AURA);
+            setUserOrbColors(theme.user_aura || DEFAULT_USER_AURA);
+            setAgentLogoDataUrl(theme.logo_url || "");
+          } catch (e) {
+            console.error("[Edit] Failed to parse ui_theme:", e);
+          }
+        }
+      } else {
+        const errorText = await resp.text();
+        console.error(`[Edit] Fetch failed: ${resp.status} - ${errorText}`);
+      }
+    } catch (err) {
+      console.error("[Edit] Runtime error during fetch:", err);
+    }
+  };
+
   const handleSaveAgent = async () => {
     const missing = getMissingRequiredFields();
 
     if (missing.length > 0) {
       showRequiredFieldsWarning(missing);
-      return;
+      return false;
     }
 
     setMissingFields([]);
@@ -689,17 +800,25 @@ function DashboardContent() {
       user_id: userId,
       name: agentName.trim(),
       admin_custom_prompt: rulesAndTone.trim(),
+      first_message: greetingMessage.trim(), // Ensure greeting is saved
       voice_id: selectedVoiceId,
       language,
-      selected_llm: selectedLLMId,
+      selected_llm: selectedLLMId || selectedLLM,
       knowledge_base_ids: selectedKbIds,
       knowledge_base_id: selectedKbIds[0] || "",
     };
 
     setIsCallingAgent(true);
     try {
-      const response = await fetch(`${BACKEND_URL}/agents`, {
-        method: "POST",
+      // For PATCH, the backend expects /agents/{db_uuid}?user_id={uuid}
+      const url = editingAgentId 
+        ? `${BACKEND_URL}/agents/${editingAgentId}?user_id=${encodeURIComponent(userId)}` 
+        : `${BACKEND_URL}/agents`;
+        
+      const method = editingAgentId ? "PATCH" : "POST";
+      
+      const response = await fetch(url, {
+        method: method,
         headers: {
           ...createUserHeader(userId),
           "Content-Type": "application/json",
@@ -709,11 +828,11 @@ function DashboardContent() {
 
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(errorText || "Failed to save agent");
+        throw new Error(errorText || `Failed to ${editingAgentId ? 'update' : 'save'} agent`);
       }
 
       const data = await response.json();
-      const createdAgentId = data?.elevenlabs_agent_id || "";
+      const createdAgentId = data?.elevenlabs_agent_id || editingAgentId || "";
       if (createdAgentId) {
         localStorage.setItem("ns_last_agent_id", createdAgentId);
         const theme = useDefaultAgentTheme
@@ -752,7 +871,9 @@ function DashboardContent() {
         return next;
       });
       console.log("Agent saved successfully:", data);
-      showPopupMessage("Agent saved successfully.");
+      showPopupMessage(editingAgentId ? "Agent updated successfully." : "Agent saved successfully.");
+      closeConfigModal();
+      return true;
     } catch (error: any) {
       console.error("Save failed:", error);
       let errorMessage = "Failed to save agent. Please try again.";
@@ -791,6 +912,7 @@ function DashboardContent() {
       }
 
       showPopupMessage(errorMessage);
+      return false;
     } finally {
       setIsCallingAgent(false);
     }
@@ -839,8 +961,8 @@ function DashboardContent() {
       setDbAgents([]);
       return;
     }
-    // agents loaded via refreshAgentData — no duplicate fetch needed here
-  }, [userId, BACKEND_URL]);
+    refreshAgentData();
+  }, [userId, BACKEND_URL, refreshAgentData]);
 
   const handleDeleteAgent = (agentId: string) => {
     setConfirmDeleteId(agentId);
@@ -1279,7 +1401,22 @@ function DashboardContent() {
           </header>
 
           {view === 'config' ? (
-            <DashboardView showOnlyTable agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
+            <DashboardView 
+              showOnlyTable 
+              agents={dbAgents} 
+              isLoading={isDbAgentsLoading} 
+              deployedBaseUrl={DEPLOYED_URL} 
+              userId={userId} 
+              backendUrl={BACKEND_URL || ""} 
+              onDeleteAgent={handleDeleteAgent} 
+              onEditAgent={onEditAgentTriggered}
+              onAddAgent={() => {
+                setEditingAgentId(null);
+                setAgentName("");
+                setIsConfigModalOpen(true);
+              }}
+              refreshTrigger={dashboardRefreshTrigger} 
+            />
           ) : view === 'knowledge' ? (
             <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
           ) : view === 'history' ? (
@@ -1289,7 +1426,17 @@ function DashboardContent() {
           ) : view === 'logs' ? (
             <Logs userId={userId} backendUrl={BACKEND_URL || ""} agents={dbAgents} />
           ) : (
-            <DashboardView agents={dbAgents} isLoading={isDbAgentsLoading} deployedBaseUrl={DEPLOYED_URL} userId={userId} backendUrl={BACKEND_URL || ""} onDeleteAgent={handleDeleteAgent} refreshTrigger={dashboardRefreshTrigger} />
+            <DashboardView
+              agents={dbAgents}
+              isLoading={isDbAgentsLoading}
+              deployedBaseUrl={DEPLOYED_URL}
+              userId={userId}
+              backendUrl={BACKEND_URL || ""}
+              onDeleteAgent={handleDeleteAgent}
+              onAddAgent={() => setIsConfigModalOpen(true)}
+              onEditAgent={onEditAgentTriggered}
+              refreshTrigger={dashboardRefreshTrigger}
+            />
           )}
         </section>
       </main>
@@ -1897,7 +2044,7 @@ function DashboardContent() {
 
                   <div style={{ height: 1, background: "var(--border)", opacity: 0.9, marginTop: 14 }} />
 
-                  <div>
+                  <div style={{ padding: 8, borderRadius: 10, ...getFieldGlowStyle(["voice_id"]) }}>
                     <div style={{ fontSize: 12, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Voices</div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                       <div style={{ minWidth: 0 }}>
@@ -1914,7 +2061,7 @@ function DashboardContent() {
 
                   <div style={{ height: 1, background: "var(--border)", opacity: 0.9, marginTop: 14 }} />
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: 8, borderRadius: 10, ...getFieldGlowStyle(["selected_llm"]) }}>
                     <div>
                       <div style={{ fontSize: 12, letterSpacing: "0.02em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>Model</div>
                       <div style={{ fontWeight: 800, fontSize: 14 }}>{selectedLLM || "Select a model"}</div>
@@ -1971,17 +2118,6 @@ function DashboardContent() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
-                  <button onClick={() => setIsConfigModalOpen(false)} className="settings">Cancel</button>
-                  <button
-                    className="call-Agent"
-                    onClick={async () => { await handleSaveAgent(); setIsConfigModalOpen(false); }}
-                    disabled={isCallingAgent}
-                    style={{ opacity: isCallingAgent ? 0.5 : 1, cursor: isCallingAgent ? "not-allowed" : "pointer" }}
-                  >
-                    {isCallingAgent ? "Saving..." : "Save Agent"}
-                  </button>
-                </div>
               </div>
 
               {/* Right column (third section) */}
@@ -2316,6 +2452,20 @@ function DashboardContent() {
                       </div>
                     </div>
                   </div>
+                </div>
+                <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end", gap: 12, marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                  <button onClick={closeConfigModal} className="settings">Cancel</button>
+                  <button
+                    className="call-Agent"
+                    onClick={async () => {
+                      const success = await handleSaveAgent();
+                      if (success) setIsConfigModalOpen(false);
+                    }}
+                    disabled={isCallingAgent}
+                    style={{ opacity: isCallingAgent ? 0.5 : 1, cursor: isCallingAgent ? "not-allowed" : "pointer" }}
+                  >
+                    {isCallingAgent ? "Saving..." : "Save Agent"}
+                  </button>
                 </div>
               </div>
             </div>

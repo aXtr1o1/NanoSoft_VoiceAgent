@@ -204,26 +204,26 @@ function AuraVisualizer({
   userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef    = useRef<number>(0);
-  const startRef  = useRef<number>(performance.now());
+  const rafRef = useRef<number>(0);
+  const startRef = useRef<number>(performance.now());
 
-  const isActive        = ["active","agent_speaking","user_speaking"].includes(status);
+  const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
   const isAgentSpeaking = status === "agent_speaking";
-  const isUserSpeaking  = status === "user_speaking";
-  const isConnecting    = status === "connecting";
-  const isEnded         = status === "ended" || status === "error";
-  const isIdle          = status === "idle";
+  const isUserSpeaking = status === "user_speaking";
+  const isConnecting = status === "connecting";
+  const isEnded = status === "ended" || status === "error";
+  const isIdle = status === "idle";
 
   const targetIntensity = useRef(0.75);
-  const targetMorph     = useRef(0.35);
-  const targetSpeed     = useRef(0.18);
-  const targetTalker    = useRef(0.0);
-  const liveIntensity   = useRef(0.75);
-  const liveMorph       = useRef(0.35);
-  const liveSpeed       = useRef(0.18);
-  const liveTalker      = useRef(0.0);
-  const agentPalRef     = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(agentPaletteRgb);
-  const userPalRef      = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(userPaletteRgb);
+  const targetMorph = useRef(0.35);
+  const targetSpeed = useRef(0.18);
+  const targetTalker = useRef(0.0);
+  const liveIntensity = useRef(0.75);
+  const liveMorph = useRef(0.35);
+  const liveSpeed = useRef(0.18);
+  const liveTalker = useRef(0.0);
+  const agentPalRef = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(agentPaletteRgb);
+  const userPalRef = useRef<[[number, number, number], [number, number, number], [number, number, number]]>(userPaletteRgb);
 
   useEffect(() => { agentPalRef.current = agentPaletteRgb; }, [agentPaletteRgb]);
   useEffect(() => { userPalRef.current = userPaletteRgb; }, [userPaletteRgb]);
@@ -233,19 +233,19 @@ function AuraVisualizer({
   const idleWiggle = isIdle ? 0.10 : isEnded ? 0.06 : isConnecting ? 0.08 : 0.0;
   const a = Math.min(1, Math.max(0, audio + idleWiggle));
 
-  targetTalker.current    = isUserSpeaking ? 1.0 : 0.0; // color switches to user when user talks
+  targetTalker.current = isUserSpeaking ? 1.0 : 0.0; // color switches to user when user talks
   targetIntensity.current = (isActive || isConnecting) ? (0.85 + a * 0.55) : isEnded ? (0.62 + a * 0.25) : (0.72 + a * 0.30);
-  targetMorph.current     = (isActive || isConnecting) ? (0.38 + a * 0.95) : isEnded ? (0.22 + a * 0.35) : (0.32 + a * 0.45);
-  targetSpeed.current     = (isActive || isConnecting) ? (0.16 + a * 0.85) : isEnded ? (0.10 + a * 0.22) : (0.14 + a * 0.28);
+  targetMorph.current = (isActive || isConnecting) ? (0.38 + a * 0.95) : isEnded ? (0.22 + a * 0.35) : (0.32 + a * 0.45);
+  targetSpeed.current = (isActive || isConnecting) ? (0.16 + a * 0.85) : isEnded ? (0.10 + a * 0.22) : (0.14 + a * 0.28);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const isMobile = typeof window !== "undefined" && window.innerWidth <= 480;
     const CSS_SIZE = Math.min(
-    isMobile ? 148 : 192,
-    Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.32)
-  );
+      isMobile ? 148 : 192,
+      Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.32)
+    );
     const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
     canvas.style.width = `${CSS_SIZE}px`;
     canvas.style.height = `${CSS_SIZE}px`;
@@ -267,7 +267,7 @@ function AuraVisualizer({
 
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "a_position");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
@@ -278,34 +278,34 @@ function AuraVisualizer({
       const elapsed = (performance.now() - startRef.current) * 0.001;
       const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
       liveIntensity.current = lerp(liveIntensity.current, targetIntensity.current, 0.06);
-      liveMorph.current     = lerp(liveMorph.current,     targetMorph.current,     0.05);
-      liveSpeed.current     = lerp(liveSpeed.current,     targetSpeed.current,     0.04);
-      liveTalker.current    = lerp(liveTalker.current,    targetTalker.current,    0.08);
+      liveMorph.current = lerp(liveMorph.current, targetMorph.current, 0.05);
+      liveSpeed.current = lerp(liveSpeed.current, targetSpeed.current, 0.04);
+      liveTalker.current = lerp(liveTalker.current, targetTalker.current, 0.08);
 
       gl.viewport(0, 0, SIZE, SIZE);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       const u = (n: string) => gl.getUniformLocation(prog, n);
-      gl.uniform1f(u("iTime"),       elapsed);
+      gl.uniform1f(u("iTime"), elapsed);
       gl.uniform2f(u("iResolution"), SIZE, SIZE);
-      gl.uniform1f(u("uSpeed"),      liveSpeed.current);
-      gl.uniform1f(u("uIntensity"),  liveIntensity.current);
-      gl.uniform1f(u("uMorph"),      liveMorph.current);
-      gl.uniform1f(u("uTalker"),     liveTalker.current);
+      gl.uniform1f(u("uSpeed"), liveSpeed.current);
+      gl.uniform1f(u("uIntensity"), liveIntensity.current);
+      gl.uniform1f(u("uMorph"), liveMorph.current);
+      gl.uniform1f(u("uTalker"), liveTalker.current);
       gl.uniform3f(u("uAgent0"), agentPalRef.current[0][0], agentPalRef.current[0][1], agentPalRef.current[0][2]);
       gl.uniform3f(u("uAgent1"), agentPalRef.current[1][0], agentPalRef.current[1][1], agentPalRef.current[1][2]);
       gl.uniform3f(u("uAgent2"), agentPalRef.current[2][0], agentPalRef.current[2][1], agentPalRef.current[2][2]);
-      gl.uniform3f(u("uUser0"),  userPalRef.current[0][0],  userPalRef.current[0][1],  userPalRef.current[0][2]);
-      gl.uniform3f(u("uUser1"),  userPalRef.current[1][0],  userPalRef.current[1][1],  userPalRef.current[1][2]);
-      gl.uniform3f(u("uUser2"),  userPalRef.current[2][0],  userPalRef.current[2][1],  userPalRef.current[2][2]);
+      gl.uniform3f(u("uUser0"), userPalRef.current[0][0], userPalRef.current[0][1], userPalRef.current[0][2]);
+      gl.uniform3f(u("uUser1"), userPalRef.current[1][0], userPalRef.current[1][1], userPalRef.current[1][2]);
+      gl.uniform3f(u("uUser2"), userPalRef.current[2][0], userPalRef.current[2][1], userPalRef.current[2][2]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       rafRef.current = requestAnimationFrame(render);
     }
 
     rafRef.current = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafRef.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return <canvas ref={canvasRef} style={{ display: "block", borderRadius: "50%" }} />;
@@ -328,17 +328,17 @@ function GlowRing({
   agentPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
   userPaletteRgb: [[number, number, number], [number, number, number], [number, number, number]];
 }) {
-  const isActive        = ["active","agent_speaking","user_speaking"].includes(status);
+  const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
   const isAgentSpeaking = status === "agent_speaking";
-  const isUserSpeaking  = status === "user_speaking";
-  const isConnecting    = status === "connecting";
-  const isEnded         = status === "ended" || status === "error";
-  const isIdle          = status === "idle";
+  const isUserSpeaking = status === "user_speaking";
+  const isConnecting = status === "connecting";
+  const isEnded = status === "ended" || status === "error";
+  const isIdle = status === "idle";
 
   const label = isConnecting ? "Connecting…"
     : isActive ? (isAgentSpeaking ? "Agent Speaking" : isUserSpeaking ? "Listening…" : "Connected")
-    : (status === "ended" || status === "error") ? "Tap to Start Again"
-    : "Tap to Begin";
+      : (status === "ended" || status === "error") ? "Tap to Start Again"
+        : "Tap to Begin";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
@@ -354,15 +354,15 @@ function GlowRing({
         }}
         animate={
           disabled ? undefined
-          : isIdle ? { y: [0, -4, 0, 3, 0], rotate: [0, 0.6, 0, -0.6, 0], scale: [1, 1.01, 1] }
-          : isEnded ? { y: [0, -2, 0, 2, 0], rotate: [0, 0.35, 0, -0.35, 0], scale: [1, 1.006, 1] }
-          : undefined
+            : isIdle ? { y: [0, -4, 0, 3, 0], rotate: [0, 0.6, 0, -0.6, 0], scale: [1, 1.01, 1] }
+              : isEnded ? { y: [0, -2, 0, 2, 0], rotate: [0, 0.35, 0, -0.35, 0], scale: [1, 1.006, 1] }
+                : undefined
         }
         transition={
           disabled ? undefined
-          : isIdle ? { duration: 7.5, repeat: Infinity, ease: [0.16, 1, 0.3, 1] }
-          : isEnded ? { duration: 10.5, repeat: Infinity, ease: [0.16, 1, 0.3, 1] }
-          : { type: "spring", stiffness: 280, damping: 22 }
+            : isIdle ? { duration: 7.5, repeat: Infinity, ease: [0.16, 1, 0.3, 1] }
+              : isEnded ? { duration: 10.5, repeat: Infinity, ease: [0.16, 1, 0.3, 1] }
+                : { type: "spring", stiffness: 280, damping: 22 }
         }
         whileHover={{ scale: disabled ? 1 : 1.04 }}
         whileTap={{ scale: disabled ? 1 : 0.96 }}
@@ -393,12 +393,12 @@ function GlowRing({
               <motion.svg key="wave" width="38" height="38" viewBox="0 0 38 38" fill="none"
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                 {[2, 6, 10, 14, 18, 22, 26, 30, 34].map((x, i) => {
-                  const hs = isAgentSpeaking ? [5,12,20,28,32,28,20,12,5] : [3,8,14,20,24,20,14,8,3];
+                  const hs = isAgentSpeaking ? [5, 12, 20, 28, 32, 28, 20, 12, 5] : [3, 8, 14, 20, 24, 20, 14, 8, 3];
                   const h = hs[i];
                   return (
-                    <rect key={i} x={x} y={(38-h)/2} width="2.5" height={h} rx="1.25" fill="white" opacity="0.8">
-                      <animate attributeName="height" values={`${h};${h*0.35};${h}`} dur={`${0.45+i*0.07}s`} repeatCount="indefinite" />
-                      <animate attributeName="y" values={`${(38-h)/2};${(38-h*0.35)/2};${(38-h)/2}`} dur={`${0.45+i*0.07}s`} repeatCount="indefinite" />
+                    <rect key={i} x={x} y={(38 - h) / 2} width="2.5" height={h} rx="1.25" fill="white" opacity="0.8">
+                      <animate attributeName="height" values={`${h};${h * 0.35};${h}`} dur={`${0.45 + i * 0.07}s`} repeatCount="indefinite" />
+                      <animate attributeName="y" values={`${(38 - h) / 2};${(38 - h * 0.35) / 2};${(38 - h) / 2}`} dur={`${0.45 + i * 0.07}s`} repeatCount="indefinite" />
                     </rect>
                   );
                 })}
@@ -507,13 +507,13 @@ function HomeContent() {
 
       const micLevelRaw =
         conv?.getInputVolume ? conv.getInputVolume()
-        : micMeterRef.current ? micMeterRef.current()
-        : 0;
+          : micMeterRef.current ? micMeterRef.current()
+            : 0;
 
       const agLevelRaw =
         conv?.getOutputVolume ? conv.getOutputVolume()
-        : agentMeterRef.current ? agentMeterRef.current()
-        : 0;
+          : agentMeterRef.current ? agentMeterRef.current()
+            : 0;
 
       // Normalize: ElevenLabs volumes are already in a usable range but can be small.
       const micLevel = Math.min(1, Math.max(0, Math.pow(micLevelRaw * 2.4, 0.9)));
@@ -535,7 +535,7 @@ function HomeContent() {
   const attachMicMeter = useCallback(async () => {
     if (micAnalyserRef.current) return;
     const ctx = ensureAudioCtx();
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    if (ctx.state === "suspended") await ctx.resume().catch(() => { });
     const stream = micStreamRef.current;
     if (!stream) return;
     const src = ctx.createMediaStreamSource(stream);
@@ -553,7 +553,7 @@ function HomeContent() {
     const el = audios.reverse().find((a) => !a.paused || a.currentTime > 0 || a.src || a.srcObject);
     if (!el) return;
     try {
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      if (ctx.state === "suspended") void ctx.resume().catch(() => { });
 
       // Prefer captureStream: avoids "already connected" + works when element is internally routed.
       const capture = (el as HTMLMediaElement & { captureStream?: () => MediaStream }).captureStream?.();
@@ -666,17 +666,17 @@ function HomeContent() {
   // Multi-color palettes (3 stops) for agent + user.
   // Backwards compatible: if only agent_color/user_color are stored, we build a palette from them.
   const fallbackAgent: [string, string, string] = ["#0df0ff", "#9933ff", "#ff1aa0"];
-  const fallbackUser:  [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
+  const fallbackUser: [string, string, string] = ["#ffbe2e", "#ff5733", "#ff2b93"];
   const legacyAgent = !themeUseDefault ? (effectiveTheme?.orb?.agent_color || "") : "";
-  const legacyUser  = !themeUseDefault ? (effectiveTheme?.orb?.user_color  || "") : "";
+  const legacyUser = !themeUseDefault ? (effectiveTheme?.orb?.user_color || "") : "";
   const agentPaletteHex = !themeUseDefault
-    ? normalizePalette(effectiveTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string,string,string] : fallbackAgent))
+    ? normalizePalette(effectiveTheme?.orb?.agent_colors, (legacyAgent ? [legacyAgent, legacyAgent, legacyAgent] as [string, string, string] : fallbackAgent))
     : fallbackAgent;
   const userPaletteHex = !themeUseDefault
-    ? normalizePalette(effectiveTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string,string,string] : fallbackUser))
+    ? normalizePalette(effectiveTheme?.orb?.user_colors, (legacyUser ? [legacyUser, legacyUser, legacyUser] as [string, string, string] : fallbackUser))
     : fallbackUser;
-  const agentPaletteRgb = agentPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
-  const userPaletteRgb  = userPaletteHex.map(hexToRgb01) as [[number,number,number],[number,number,number],[number,number,number]];
+  const agentPaletteRgb = agentPaletteHex.map(hexToRgb01) as [[number, number, number], [number, number, number], [number, number, number]];
+  const userPaletteRgb = userPaletteHex.map(hexToRgb01) as [[number, number, number], [number, number, number], [number, number, number]];
 
   useEffect(() => {
     const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
@@ -726,88 +726,88 @@ function HomeContent() {
 
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
-          let locationContext = "";
+      let locationContext = "";
 
-// ── Ensure FM creds are available (handles direct URL access without login) ──
-// Always fetch fresh FM creds from DB — never rely on sessionStorage timing
-let fmBaseUrl = "";
-let fmJwtToken = "";
-let fmUseridHeader = "";
+      // ── Ensure FM creds are available (handles direct URL access without login) ──
+      // Always fetch fresh FM creds from DB — never rely on sessionStorage timing
+      let fmBaseUrl = "";
+      let fmJwtToken = "";
+      let fmUseridHeader = "";
 
-if (userId && BACKEND_URL) {
-  try {
-    const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
-      headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
-    });
-    if (userRes.ok) {
-      const user = await userRes.json();
-      fmBaseUrl = user.base_url || "";
-      fmJwtToken = user.jwt_token || "";
-      fmUseridHeader = user.user_id_header || "";
-    } else {
-      console.warn("FM creds fetch failed with status:", userRes.status);
-    }
-  } catch (e) {
-    console.warn("Failed to fetch FM creds in startCall:", e);
-  }
-}
-
-if (subUserId) {
-  try {
-    const locRes = await fetch(
-  `${BACKEND_URL}/webhook/get-locations`,
-  {
-    method: "POST",
-    headers: {
-      ...buildClientHeaders(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-  sub_user_id: subUserId,
-  fm_url: fmBaseUrl,
-  fm_auth_token: fmJwtToken,
-  fm_userid_header: fmUseridHeader,
-}),
-  }
-);
-              if (locRes.ok) {
-                const locData = await locRes.json();
-                locationContext = locData.location_context || "";
-              }
-            } catch (e) {
-              console.warn("Failed to fetch location context:", e);
-              locationContext = "";
-            }
+      if (userId && BACKEND_URL) {
+        try {
+          const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
+            headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+          });
+          if (userRes.ok) {
+            const user = await userRes.json();
+            fmBaseUrl = user.base_url || "";
+            fmJwtToken = user.jwt_token || "";
+            fmUseridHeader = user.user_id_header || "";
+          } else {
+            console.warn("FM creds fetch failed with status:", userRes.status);
           }
+        } catch (e) {
+          console.warn("Failed to fetch FM creds in startCall:", e);
+        }
+      }
 
-          const conversation = await Conversation.startSession({
-  agentId,
-  connectionType: "websocket",
-  userId: userId,
-  dynamicVariables: {
-    user_id: userId || "",
-    client_id: userId || "",
-    client_name: "User",
-    conversation_id: "",
-    location_context: locationContext,
-  },
-      onConnect: ({ conversationId: cId }) => {
-    conversationIdRef.current = cId;
-    setConversationId(cId);
-    setStatus("active");
-    setStatusText("CONNECTED");
-    observeForAgentAudio();
-    // ✅ Register session in backend so end_conversation can find conversation_id
-    if (userId && cId && BACKEND_URL) {
-      fetch(`${BACKEND_URL}/webhook/register-session`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
-        body: JSON.stringify({ user_id: userId, conversation_id: cId }),
-      }).catch(() => {});
-    }
-    // Start polling for agent-triggered end signal
-    startEndPoll(cId);
-  },
+      if (subUserId) {
+        try {
+          const locRes = await fetch(
+            `${BACKEND_URL}/webhook/get-locations`,
+            {
+              method: "POST",
+              headers: {
+                ...buildClientHeaders(),
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                sub_user_id: subUserId,
+                fm_url: fmBaseUrl,
+                fm_auth_token: fmJwtToken,
+                fm_userid_header: fmUseridHeader,
+              }),
+            }
+          );
+          if (locRes.ok) {
+            const locData = await locRes.json();
+            locationContext = locData.location_context || "";
+          }
+        } catch (e) {
+          console.warn("Failed to fetch location context:", e);
+          locationContext = "";
+        }
+      }
+
+      const conversation = await Conversation.startSession({
+        agentId,
+        connectionType: "websocket",
+        userId: userId,
+        dynamicVariables: {
+          user_id: userId || "",
+          client_id: userId || "",
+          client_name: "User",
+          conversation_id: "",
+          location_context: locationContext,
+        },
+        onConnect: ({ conversationId: cId }) => {
+          conversationIdRef.current = cId;
+          setConversationId(cId);
+          setStatus("active");
+          setStatusText("CONNECTED");
+          observeForAgentAudio();
+          // ✅ Register session in backend so end_conversation can find conversation_id
+          if (userId && cId && BACKEND_URL) {
+            fetch(`${BACKEND_URL}/webhook/register-session`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
+              body: JSON.stringify({ user_id: userId, conversation_id: cId }),
+            }).catch(() => { });
+          }
+          // Start polling for agent-triggered end signal
+          startEndPoll(cId);
+        },
         onDisconnect: async (details?: unknown) => {
           stopEndPoll();
           void details;
@@ -859,45 +859,45 @@ if (subUserId) {
       setStatus("error");
       setStatusText(error.message.toLowerCase().includes("mic") ? "MICROPHONE DENIED" : "FAILED TO CONNECT");
     }
-  }, [agentId, API_KEY, userId, subUserId,downloadAllHistory, attachMicMeter, observeForAgentAudio]);
+  }, [agentId, API_KEY, userId, subUserId, downloadAllHistory, attachMicMeter, observeForAgentAudio]);
 
   const stopEndPoll = useCallback(() => {
-  if (endPollRef.current) {
-    clearInterval(endPollRef.current);
-    endPollRef.current = null;
-  }
-}, []);
-
-const endCall = useCallback(async () => {
-  stopEndPoll();
-  if (conversationRef.current) {
-    await conversationRef.current.endSession();
-    conversationRef.current = null;
-  }
-}, [stopEndPoll]);
-
-const startEndPoll = useCallback((convId: string) => {
-  if (endPollRef.current) clearInterval(endPollRef.current);
-  endPollRef.current = setInterval(async () => {
-    if (!convId) return;
-    try {
-      const res = await fetch(
-        `${BACKEND_URL}/webhook/end-signal/${convId}`,
-        { headers: { "ngrok-skip-browser-warning": "true" } }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.should_end === true) {
-        stopEndPoll();
-        // ✅ Wait 3 seconds so agent finishes speaking closing line before disconnect
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-        await endCall();
-      }
-    } catch {
-      // silent — polling failure should not crash the call
+    if (endPollRef.current) {
+      clearInterval(endPollRef.current);
+      endPollRef.current = null;
     }
-  }, 1000);
-}, [BACKEND_URL, endCall, stopEndPoll]);
+  }, []);
+
+  const endCall = useCallback(async () => {
+    stopEndPoll();
+    if (conversationRef.current) {
+      await conversationRef.current.endSession();
+      conversationRef.current = null;
+    }
+  }, [stopEndPoll]);
+
+  const startEndPoll = useCallback((convId: string) => {
+    if (endPollRef.current) clearInterval(endPollRef.current);
+    endPollRef.current = setInterval(async () => {
+      if (!convId) return;
+      try {
+        const res = await fetch(
+          `${BACKEND_URL}/webhook/end-signal/${convId}`,
+          { headers: { "ngrok-skip-browser-warning": "true" } }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.should_end === true) {
+          stopEndPoll();
+          // ✅ Wait 3 seconds so agent finishes speaking closing line before disconnect
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          await endCall();
+        }
+      } catch {
+        // silent — polling failure should not crash the call
+      }
+    }, 1000);
+  }, [BACKEND_URL, endCall, stopEndPoll]);
 
   const resetSession = useCallback(() => {
     setStatus("idle");
@@ -1286,122 +1286,117 @@ const startEndPoll = useCallback((convId: string) => {
 
           <div className="page">
 
-        {/* ── Top bar (replaces fixed header) ── */}
-        <div className="topbar">
-          <div className="brand">
-            {logoDataUrl ? (
-              <img
-                src={logoDataUrl}
-                alt="logo"
-                style={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: 6,
-                  objectFit: "cover",
-                  border: "1px solid rgba(255,255,255,0.16)",
-                }}
+            {/* ── Top bar (replaces fixed header) ── */}
+            <div className="topbar">
+              <div className="brand">
+                {logoDataUrl ? (
+                  <img
+                    src={logoDataUrl}
+                    alt="logo"
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 6,
+                      objectFit: "cover",
+                      border: "1px solid rgba(255,255,255,0.16)",
+                    }}
+                  />
+                ) : (
+                  <div className="brand-dot" />
+                )}
+                <span className="brand-text">NANOSOFT</span>
+                <div className="brand-sep" />
+                <span className="brand-agent">
+                  {agentLoading
+                    ? <span className="shimmer">LOADING…</span>
+                    : agentInfo?.name?.toUpperCase() ?? "VOICE INTERFACE"}
+                </span>
+              </div>
+
+              <div className="topbar-right">
+                <AnimatePresence>
+                  {isActive && (
+                    <motion.span className="timer-badge"
+                      initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }}>
+                      {formatDuration(duration)}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+
+                <div className="status-pill">
+                  <div className={`status-pip ${isActive ? "active" : ""}`} />
+                  <span className={`status-label ${isActive ? "active" : ""}`}>{statusText}</span>
+                </div>
+
+                <AnimatePresence>
+                  {isActive && (
+                    <motion.button className="end-btn"
+                      initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}
+                      onClick={endCall}>
+                      End Session
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* ── Centre stage ── */}
+            <div className="center">
+              <AnimatePresence mode="wait">
+                <motion.div key={agentInfo?.name ?? "loading"}
+                  initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+                  <h1 className="agent-name">
+                    {agentLoading
+                      ? <span className="shimmer">Initializing…</span>
+                      : agentInfo?.name ?? "Voice Agent"}
+                  </h1>
+                </motion.div>
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {agentError && (
+                  <motion.div className="error-banner"
+                    initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    {agentError}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <GlowRing
+                status={status}
+                onClick={handleOrbClick}
+                disabled={agentLoading || (status === "idle" && (!!agentError || !agentInfo))}
+                userAudioLevel={userAudioLevel}
+                agentAudioLevel={agentAudioLevel}
+                agentPaletteRgb={agentPaletteRgb}
+                userPaletteRgb={userPaletteRgb}
               />
-            ) : (
-              <div className="brand-dot" />
-            )}
-            <span className="brand-text">NANOSOFT</span>
-            <div className="brand-sep" />
-            <span className="brand-agent">
-              {agentLoading
-                ? <span className="shimmer">LOADING…</span>
-                : agentInfo?.name?.toUpperCase() ?? "VOICE INTERFACE"}
-            </span>
-          </div>
-
-          <div className="topbar-right">
-            <AnimatePresence>
-              {isActive && (
-                <motion.span className="timer-badge"
-                  initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }}>
-                  {formatDuration(duration)}
-                </motion.span>
-              )}
-            </AnimatePresence>
-
-            <div className="status-pill">
-              <div className={`status-pip ${isActive ? "active" : ""}`} />
-              <span className={`status-label ${isActive ? "active" : ""}`}>{statusText}</span>
             </div>
 
-            <AnimatePresence>
-              {isActive && (
-                <motion.button className="end-btn"
-                  initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}
-                  onClick={endCall}>
-                  End Session
-                </motion.button>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-
-        {/* ── Centre stage ── */}
-        <div className="center">
-          <AnimatePresence mode="wait">
-            <motion.div key={agentInfo?.name ?? "loading"}
-              initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.55, ease: [0.16,1,0.3,1] }}
-              style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-              <h1 className="agent-name">
-                {agentLoading
-                  ? <span className="shimmer">Initializing…</span>
-                  : agentInfo?.name ?? "Voice Agent"}
-              </h1>
-              <p className="agent-desc">
-                {agentInfo?.description
-                  ? `${agentInfo.description.replace(/={3,}/g,"").replace(/-{3,}/g,"").replace(/\s{2,}/g," ").trim()}…`
-                  : "Tap the orb to begin your session."}
-              </p>
-            </motion.div>
-          </AnimatePresence>
-
-          <AnimatePresence>
-            {agentError && (
-              <motion.div className="error-banner"
-                initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                {agentError}
+            {/* ── Bottom bar (replaces fixed footer) ── */}
+            <div className="bottombar">
+              <motion.div className="meta-strip"
+                initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.25, duration: 0.55 }}>
+                <div className="meta-item">
+                  <span className="meta-value">{formatDuration(duration)}</span>
+                  <span className="meta-key">Duration</span>
+                </div>
+                <div className="meta-divider" />
+                <div className="meta-item">
+                  <span className="meta-value" style={{ textTransform: "capitalize" }}>
+                    {isActive
+                      ? status === "agent_speaking" ? "Speaking"
+                        : status === "user_speaking" ? "Listening"
+                          : "Active"
+                      : status}
+                  </span>
+                  <span className="meta-key">Mode</span>
+                </div>
               </motion.div>
-            )}
-          </AnimatePresence>
-
-          <GlowRing
-            status={status}
-            onClick={handleOrbClick}
-            disabled={agentLoading || (status === "idle" && (!!agentError || !agentInfo))}
-            userAudioLevel={userAudioLevel}
-            agentAudioLevel={agentAudioLevel}
-            agentPaletteRgb={agentPaletteRgb}
-            userPaletteRgb={userPaletteRgb}
-          />
-        </div>
-
-        {/* ── Bottom bar (replaces fixed footer) ── */}
-        <div className="bottombar">
-          <motion.div className="meta-strip"
-            initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.25, duration: 0.55 }}>
-            <div className="meta-item">
-              <span className="meta-value">{formatDuration(duration)}</span>
-              <span className="meta-key">Duration</span>
             </div>
-            <div className="meta-divider" />
-            <div className="meta-item">
-              <span className="meta-value" style={{ textTransform: "capitalize" }}>
-                {isActive
-                  ? status === "agent_speaking" ? "Speaking"
-                  : status === "user_speaking"  ? "Listening"
-                  : "Active"
-                  : status}
-              </span>
-              <span className="meta-key">Mode</span>
-            </div>
-          </motion.div>
-        </div>
 
           </div>
         </>
