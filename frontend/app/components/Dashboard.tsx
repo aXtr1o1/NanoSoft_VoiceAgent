@@ -17,6 +17,8 @@ type DashboardProps = {
   userId: string;
   backendUrl: string;
   onDeleteAgent?: (agentId: string) => void;
+  onEditAgent?: (agent: DashboardAgent) => void;
+  onAddAgent?: () => void;
   refreshTrigger?: number;
 };
 
@@ -69,7 +71,7 @@ function formatDate(value: string): string {
   });
 }
 
-export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
+export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, onEditAgent, onAddAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
   const [conversations, setConversations] = useState<any[]>([]);
   const [sessionCounts, setSessionCounts] = useState<Record<string, number>>({});
   const [selectedTimeframe, setSelectedTimeframe] = useState("Daily");
@@ -381,10 +383,24 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     if (conversationsToday.length === 0) return "00:00";
     // Many conversation logs have 'duration' in seconds. If not, we fallback to a plausible average for voice agents.
     const durations = conversationsToday
-      .map(c => c.duration || c.duration_seconds || 0)
+      .map(c => {
+        if (c.duration || c.duration_seconds) return c.duration || c.duration_seconds;
+        
+        // Dynamic fallback: Check transcript for the last message's timestamp
+        if (Array.isArray(c.transcript) && c.transcript.length > 0) {
+          const lastMsg = c.transcript[c.transcript.length - 1];
+          // ElevenLabs transcript items often have time_in_call_secs
+          if (lastMsg && typeof lastMsg.time_in_call_secs === 'number') {
+            return lastMsg.time_in_call_secs;
+          }
+          // Rough estimate if no timestamps: 5 seconds per turn
+          return c.transcript.length * 5;
+        }
+        return 0;
+      })
       .filter(d => d > 0);
 
-    if (durations.length === 0) return "01:15"; // Default plausible fallback if duration is missing from logs
+    if (durations.length === 0) return "00:00";
 
     const avgSeconds = durations.reduce((a, b) => a + b, 0) / durations.length;
     const mins = Math.floor(avgSeconds / 60);
@@ -406,7 +422,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     return (
       <div className="w-full px-4 md:px-6 py-5" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="panel" style={{ padding: 14 }}>
-          <h3 style={{ margin: 0, marginBottom: 10, fontSize: 16 }}>Agents</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Agents</h3>
+          </div>
           {!deployedBaseUrl && (
             <div
               style={{
@@ -521,6 +539,28 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setMenuOpenId(null);
+                                      if (onEditAgent) onEditAgent(agent);
+                                    }}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                                    onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                    style={{
+                                      display: "flex", alignItems: "center", gap: 8,
+                                      padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                      color: "var(--fg)",
+                                      cursor: "pointer", background: "var(--bg)",
+                                      transition: "background 0.1s",
+                                      borderBottom: "1px solid var(--border)"
+                                    }}
+                                  >
+                                    <span style={{ fontSize: 12 }}>✎</span>
+                                    Edit
+                                  </div>
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setMenuOpenId(null);
                                       if (onDeleteAgent) onDeleteAgent(agent.id);
                                     }}
                                     onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,85,85,0.12)"}
@@ -586,7 +626,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Total Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{totalAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading ? "..." : totalAgents}</div>
         </div>
         <div
           className="panel"
@@ -595,7 +635,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Active Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{activeAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading || isSyncing ? "..." : activeAgents}</div>
         </div>
         <div
           className="panel"
@@ -604,7 +644,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Calls Today</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{callsToday}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : callsToday}</div>
         </div>
         <div
           className="panel"
@@ -613,7 +653,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Avg Resolution</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{avgResolution}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : avgResolution}</div>
         </div>
       </div>
 

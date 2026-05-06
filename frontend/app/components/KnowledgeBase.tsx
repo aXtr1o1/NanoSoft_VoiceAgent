@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 type KnowledgeBaseListItem = {
   id: string;
@@ -178,6 +179,10 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
+  const [showTextValidation, setShowTextValidation] = useState(false);
+  const [showUrlValidation, setShowUrlValidation] = useState(false);
+  const [showFileValidation, setShowFileValidation] = useState(false);
+  const [saveButtonRef, setSaveButtonRef] = useState<HTMLButtonElement | null>(null);
 
   const BACKEND_URL = backendUrlProp || process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
@@ -886,21 +891,70 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               </label>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18, position: "relative" }}>
+              <AnimatePresence>
+                {showFileValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>Please select a file to upload</span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("file")}
-                disabled={!selectedFile || isAddingFile}
+                onMouseEnter={() => {
+                  if (!selectedFile) {
+                    setShowFileValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowFileValidation(false)}
+                onClick={() => {
+                  if (!selectedFile) return;
+                  setConfirmAction("file");
+                }}
                 style={{
                   border: "none",
-                  background: !selectedFile || isAddingFile ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: !selectedFile || isAddingFile ? "#6b7280" : "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !selectedFile || isAddingFile ? "not-allowed" : "pointer",
+                  cursor: (!selectedFile || isAddingFile) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isAddingFile ? "Adding..." : "Upload File"}
@@ -999,21 +1053,70 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18, position: "relative" }}>
+              <AnimatePresence>
+                {showTextValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>Please fill in both Name and Content</span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("text")}
-                disabled={!textName.trim() || !textContent.trim() || isCreatingText}
+                onMouseEnter={() => {
+                  if (!textName.trim() || !textContent.trim()) {
+                    setShowTextValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowTextValidation(false)}
+                onClick={() => {
+                  if (!textName.trim() || !textContent.trim()) return;
+                  setConfirmAction("text");
+                }}
                 style={{
                   border: "none",
-                  background: !textName.trim() || !textContent.trim() || isCreatingText ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: isCreatingText ? "#6b7280" : "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !textName.trim() || !textContent.trim() || isCreatingText ? "not-allowed" : "pointer",
+                  cursor: (!textName.trim() || !textContent.trim() || isCreatingText) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isCreatingText ? "Creating..." : "Save as Text"}
@@ -1113,21 +1216,70 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", position: "relative" }}>
+              <AnimatePresence>
+                {showUrlValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>Please fill in both Name and URL</span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("url")}
-                disabled={!urlName.trim() || !urlAddress.trim() || isAddingUrl}
+                onMouseEnter={() => {
+                  if (!urlName.trim() || !urlAddress.trim()) {
+                    setShowUrlValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowUrlValidation(false)}
+                onClick={() => {
+                  if (!urlName.trim() || !urlAddress.trim()) return;
+                  setConfirmAction("url");
+                }}
                 style={{
                   border: "none",
-                  background: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: isAddingUrl ? "#6b7280" : "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "not-allowed" : "pointer",
+                  cursor: (!urlName.trim() || !urlAddress.trim() || isAddingUrl) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isAddingUrl ? "Adding..." : "Import URL"}
