@@ -2,7 +2,7 @@
 from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Any
 
 
 class KnowledgeBaseCreate(BaseModel):
@@ -17,5 +17,6 @@ class KnowledgeBaseResponse(BaseModel):
     elevenlabs_kb_id: str
     type: str
     created_at: datetime
+    kb_metadata: Optional[Any] = None
     
     model_config = ConfigDict(from_attributes=True)

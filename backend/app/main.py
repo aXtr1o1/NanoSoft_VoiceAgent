@@ -22,7 +22,8 @@ from sqlalchemy import text
 logger.info("Running schema migrations (if any)...")
 with engine.begin() as conn:
     try:
-        logger.info("User FM credential columns ensured.")
+        conn.execute(text("ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS kb_metadata JSONB"))
+        logger.info("knowledge_bases.kb_metadata column ensured.")
     except Exception:
         pass
 

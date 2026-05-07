@@ -7,6 +7,11 @@ type KnowledgeBaseListItem = {
   elevenlabs_kb_id: string;
   type: string;
   created_at: string;
+  kb_metadata?: {
+    text?: string;
+    url?: string;
+    filename?: string;
+  };
 };
 
 type KnowledgeBaseProps = {
@@ -157,6 +162,40 @@ function RenameModal({
         </div>
       </div>
     </div>
+  );
+}
+
+function KBMetaPreview({ meta }: { meta?: { text?: string; url?: string; filename?: string } }) {
+  if (!meta) {
+    return (
+      <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
+        No content preview available for this document.
+      </div>
+    );
+  }
+  return (
+    <>
+      {meta.text ? (
+        <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--fg)", whiteSpace: "pre-wrap" }}>
+          {meta.text}
+        </div>
+      ) : null}
+      {meta.url ? (
+        <a
+          href={meta.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ fontSize: 13, color: "var(--fg)", wordBreak: "break-all" }}
+        >
+          {meta.url}
+        </a>
+      ) : null}
+      {meta.filename ? (
+        <div style={{ fontSize: 13, color: "var(--fg)", fontWeight: 600 }}>
+          📄 {meta.filename}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -768,9 +807,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
                     Backend ID: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.id}</span>
                   </div>
-                  <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
-                    Full file content preview is not stored in local DB. This panel shows saved metadata for the selected knowledge base.
-                  </div>
+                  <KBMetaPreview meta={activeKnowledgeBase.kb_metadata} />
                 </div>
               </div>
             </div>
