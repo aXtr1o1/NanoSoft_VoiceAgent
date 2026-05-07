@@ -790,6 +790,7 @@ function HomeContent() {
           client_name: "User",
           conversation_id: "",
           location_context: locationContext,
+          agent_name: agentInfo?.name || "Nano AI",
         },
         onConnect: ({ conversationId: cId }) => {
           conversationIdRef.current = cId;

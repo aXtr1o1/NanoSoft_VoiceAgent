@@ -343,13 +343,18 @@ async def create_elevenlabs_agent(
                         "client_id": "",
                         "user_id": "",
                         "conversation_id": "",
-                        "location_context": ""
+                        "location_context": "",
+                        "agent_name": ""
                     }
                 }
             },
             "tts": {
                 "voice_id": voice_id,
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
+            },
+            "turn": {
+                "turn_timeout": 5,
+                "silence_end_call_timeout": 10
             }
         },
         "platform_settings": {
@@ -441,13 +446,18 @@ async def update_elevenlabs_agent(
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
-                        "conversation_id": ""
+                        "conversation_id": "",
+                        "agent_name": ""
                     }
                 }
             },
              "tts": {
                 "voice_id": voice_id,
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
+            },
+            "turn": {
+                "turn_timeout": 5,
+                "silence_end_call_timeout": 10
             }
         },
         "platform_settings": {
