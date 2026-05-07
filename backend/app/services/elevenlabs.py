@@ -29,6 +29,15 @@ HEADERS = {
     "Content-Type": "application/json"
 }
 
+# ─── Simple In-Memory Cache ──────────────────────────────────────────────────
+import time
+_CACHE = {
+    "voices": {"data": None, "expiry": 0},
+    "models": {"data": None, "expiry": 0},
+    "languages": {"data": None, "expiry": 0},
+}
+CACHE_TTL = 3600  # Cache for 1 hour
+
 def _elevenlabs_timeout() -> httpx.Timeout:
     return httpx.Timeout(
         timeout=ELEVENLABS_TIMEOUT_SECONDS,
@@ -334,7 +343,8 @@ async def create_elevenlabs_agent(
                         "client_id": "",
                         "user_id": "",
                         "conversation_id": "",
-                        "location_context": ""
+                        "location_context": "",
+                        "agent_name": ""
                     }
                 }
             },
@@ -436,7 +446,8 @@ async def update_elevenlabs_agent(
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
-                        "conversation_id": ""
+                        "conversation_id": "",
+                        "agent_name": ""
                     }
                 }
             },
@@ -535,8 +546,13 @@ async def fetch_conversation(elevenlabs_conversation_id: str) -> dict:
 # ─── Fetch All Voices ──────────────────────────────────────────────────────────
 
 async def fetch_voices() -> list:
-    """Fetches all available voices from ElevenLabs."""
-    logger.info("Fetching voices from ElevenLabs")
+    """Fetches all available voices from ElevenLabs with 1-hour caching."""
+    now = time.time()
+    if _CACHE["voices"]["data"] and now < _CACHE["voices"]["expiry"]:
+        logger.info("Returning cached voices")
+        return _CACHE["voices"]["data"]
+
+    logger.info("Fetching fresh voices from ElevenLabs")
 
     last_exc: Optional[Exception] = None
     attempts = max(1, 1 + int(ELEVENLABS_MAX_RETRIES))
@@ -566,7 +582,7 @@ async def fetch_voices() -> list:
     voices = response.json().get("voices", [])
     logger.info(f"Fetched {len(voices)} voices")
 
-    return [
+    result = [
         {
             "voice_id":    v.get("voice_id"),
             "name":        v.get("name"),
@@ -577,11 +593,19 @@ async def fetch_voices() -> list:
         }
         for v in voices
     ]
+    _CACHE["voices"]["data"] = result
+    _CACHE["voices"]["expiry"] = now + CACHE_TTL
+    return result
 
 
 async def fetch_models() -> list:
-    """Fetches available conversational models dynamically from ElevenLabs."""
-    logger.info("Fetching ElevenLabs conversational LLMs dynamically")
+    """Fetches available conversational models dynamically from ElevenLabs with 1-hour caching."""
+    now = time.time()
+    if _CACHE["models"]["data"] and now < _CACHE["models"]["expiry"]:
+        logger.info("Returning cached LLM models")
+        return _CACHE["models"]["data"]
+
+    logger.info("Fetching fresh ElevenLabs conversational LLMs dynamically")
     url = f"{ELEVENLABS_BASE_URL}/convai/llm/list"
     try:
         async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
@@ -665,13 +689,19 @@ async def fetch_models() -> list:
         })
 
     logger.info(f"Fetched {len(result)} LLM models (filtered from {len(llms_list)} raw)")
-    return sorted(result, key=lambda x: x["type"])
+    sorted_res = sorted(result, key=lambda x: x["type"])
+    _CACHE["models"]["data"] = sorted_res
+    _CACHE["models"]["expiry"] = now + CACHE_TTL
+    return sorted_res
 
 async def fetch_languages() -> list:
-    """Fetches languages dynamically and filters to match ElevenLabs Conversational AI exactly.
-    The agent platform supports a specific subset of 32 high-quality languages.
-    """
-    logger.info("Fetching ElevenLabs supported languages dynamically")
+    """Fetches languages dynamically with 1-hour caching."""
+    now = time.time()
+    if _CACHE["languages"]["data"] and now < _CACHE["languages"]["expiry"]:
+        logger.info("Returning cached languages")
+        return _CACHE["languages"]["data"]
+
+    logger.info("Fetching fresh ElevenLabs supported languages dynamically")
     url = f"{ELEVENLABS_BASE_URL}/models"
     try:
         async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
@@ -717,6 +747,9 @@ async def fetch_languages() -> list:
     
     final_list = english + others
     logger.info(f"Filtered to {len(final_list)} Conversational AI languages")
+    
+    _CACHE["languages"]["data"] = final_list
+    _CACHE["languages"]["expiry"] = now + CACHE_TTL
     return final_list
 
 

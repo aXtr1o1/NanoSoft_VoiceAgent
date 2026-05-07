@@ -17,6 +17,9 @@ type DashboardProps = {
   userId: string;
   backendUrl: string;
   onDeleteAgent?: (agentId: string) => void;
+  onEditAgent?: (agent: DashboardAgent) => void;
+  onAddAgent?: () => void;
+  refreshTrigger?: number;
 };
 
 function DotsIcon() {
@@ -68,7 +71,7 @@ function formatDate(value: string): string {
   });
 }
 
-export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, showOnlyTable = false }: DashboardProps & { showOnlyTable?: boolean }) {
+export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, onEditAgent, onAddAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
   const [conversations, setConversations] = useState<any[]>([]);
   const [sessionCounts, setSessionCounts] = useState<Record<string, number>>({});
   const [selectedTimeframe, setSelectedTimeframe] = useState("Daily");
@@ -115,9 +118,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     };
 
     fetchSessionCounts();
-    const interval = setInterval(fetchSessionCounts, 60000);
+    const interval = setInterval(fetchSessionCounts, 30000);
     return () => clearInterval(interval);
-  }, [userId, backendUrl]);
+  }, [userId, backendUrl, refreshTrigger]);
 
   // Auto-scroll chart to the end (Latest Week) on load
   useEffect(() => {
@@ -273,9 +276,6 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
 
   const getTimeframeData = () => {
     const now = new Date();
-    if (conversations.length === 0) {
-      return new Array(7).fill(0).map((_, i) => ({ count: 0, label: "" }));
-    }
 
     const filteredConversations = selectedAgentId === "all"
       ? conversations
@@ -383,10 +383,24 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     if (conversationsToday.length === 0) return "00:00";
     // Many conversation logs have 'duration' in seconds. If not, we fallback to a plausible average for voice agents.
     const durations = conversationsToday
-      .map(c => c.duration || c.duration_seconds || 0)
+      .map(c => {
+        if (c.duration || c.duration_seconds) return c.duration || c.duration_seconds;
+        
+        // Dynamic fallback: Check transcript for the last message's timestamp
+        if (Array.isArray(c.transcript) && c.transcript.length > 0) {
+          const lastMsg = c.transcript[c.transcript.length - 1];
+          // ElevenLabs transcript items often have time_in_call_secs
+          if (lastMsg && typeof lastMsg.time_in_call_secs === 'number') {
+            return lastMsg.time_in_call_secs;
+          }
+          // Rough estimate if no timestamps: 5 seconds per turn
+          return c.transcript.length * 5;
+        }
+        return 0;
+      })
       .filter(d => d > 0);
 
-    if (durations.length === 0) return "01:15"; // Default plausible fallback if duration is missing from logs
+    if (durations.length === 0) return "00:00";
 
     const avgSeconds = durations.reduce((a, b) => a + b, 0) / durations.length;
     const mins = Math.floor(avgSeconds / 60);
@@ -408,7 +422,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     return (
       <div className="w-full px-4 md:px-6 py-5" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="panel" style={{ padding: 14 }}>
-          <h3 style={{ margin: 0, marginBottom: 10, fontSize: 16 }}>Agents</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Agents</h3>
+          </div>
           {!deployedBaseUrl && (
             <div
               style={{
@@ -523,6 +539,28 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setMenuOpenId(null);
+                                      if (onEditAgent) onEditAgent(agent);
+                                    }}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                                    onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                    style={{
+                                      display: "flex", alignItems: "center", gap: 8,
+                                      padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                      color: "var(--fg)",
+                                      cursor: "pointer", background: "var(--bg)",
+                                      transition: "background 0.1s",
+                                      borderBottom: "1px solid var(--border)"
+                                    }}
+                                  >
+                                    <span style={{ fontSize: 12 }}>✎</span>
+                                    Edit
+                                  </div>
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setMenuOpenId(null);
                                       if (onDeleteAgent) onDeleteAgent(agent.id);
                                     }}
                                     onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,85,85,0.12)"}
@@ -580,7 +618,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+      <div className="stats-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
         <div
           className="panel"
           style={{
@@ -588,7 +626,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Total Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{totalAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading ? "..." : totalAgents}</div>
         </div>
         <div
           className="panel"
@@ -597,7 +635,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Active Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{activeAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading || isSyncing ? "..." : activeAgents}</div>
         </div>
         <div
           className="panel"
@@ -606,7 +644,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Calls Today</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{callsToday}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : callsToday}</div>
         </div>
         <div
           className="panel"
@@ -615,7 +653,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Avg Resolution</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{avgResolution}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : avgResolution}</div>
         </div>
       </div>
 
@@ -636,14 +674,14 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   value={selectedAgentId}
                   onChange={(e) => setSelectedAgentId(e.target.value)}
                   style={{
-                    background: "rgba(var(--fg-rgb), 0.05)",
-                    border: "1px solid rgba(var(--fg-rgb), 0.1)",
-                    borderRadius: 20,
+                    background: "var(--surface)",
+                    border: "1px solid var(--border-2)",
+                    borderRadius: "999px",
                     color: "var(--fg)",
                     fontSize: 10,
                     fontWeight: 700,
                     paddingLeft: "14px",
-                    paddingRight: "14px",
+                    paddingRight: "30px",
                     paddingTop: "4px",
                     paddingBottom: "4px",
                     outline: "none",
@@ -659,6 +697,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     </option>
                   ))}
                 </select>
+                <div style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "var(--muted-2)", display: "flex" }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
 
               {/* Timeframe Dropdown */}
@@ -667,14 +710,14 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   value={selectedTimeframe}
                   onChange={(e) => setSelectedTimeframe(e.target.value)}
                   style={{
-                    background: "rgba(var(--fg-rgb), 0.05)",
-                    border: "1px solid rgba(var(--fg-rgb), 0.1)",
-                    borderRadius: 20,
+                    background: "var(--surface)",
+                    border: "1px solid var(--border-2)",
+                    borderRadius: "999px",
                     color: "var(--fg)",
                     fontSize: 10,
                     fontWeight: 700,
                     paddingLeft: "14px",
-                    paddingRight: "14px",
+                    paddingRight: "30px",
                     paddingTop: "4px",
                     paddingBottom: "4px",
                     outline: "none",
@@ -688,6 +731,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   <option value="Weekly">Weekly</option>
                   <option value="Monthly">Monthly</option>
                 </select>
+                <div style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", color: "var(--muted-2)", display: "flex" }}>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
               </div>
             </div>
           </div>
@@ -733,7 +781,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     return `C ${midX},${100 - arr[i - 1]} ${midX},${100 - v} ${currX},${100 - v}`;
                   }).join(" ")} L 100,100 Z`}
                   fill="url(#areaGradient)"
-                  style={{ transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)" }}
+                  style={{ transition: "opacity 0.6s ease" }}
                 />
 
                 {/* Bezier Line Path */}
@@ -751,7 +799,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   filter="url(#glow)"
-                  style={{ transition: "all 0.6s cubic-bezier(0.4, 0, 0.2, 1)", opacity: 0.7 }}
+                  style={{ transition: "opacity 0.6s ease", opacity: 0.7 }}
                 />
 
                 {hoverIdx !== null && (
@@ -799,7 +847,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     top: normalizedData[hoverIdx] > 70
                       ? (hoverPos.y * 0.8 + 25) // Show below
                       : (hoverPos.y * 0.8 - 55), // Show above
-                    transform: `translateX(-50%)`,
+                    transform: hoverIdx > normalizedData.length - 4 ? "translateX(-95%)" : hoverIdx < 3 ? "translateX(-5%)" : "translateX(-50%)",
                     background: "rgba(var(--bg-rgb), 0.9)",
                     backdropFilter: "blur(12px)",
                     border: "1px solid var(--border-2)",
@@ -821,7 +869,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     position: "absolute",
                     bottom: normalizedData[hoverIdx] > 70 ? "auto" : -4,
                     top: normalizedData[hoverIdx] > 70 ? -4 : "auto",
-                    left: "50%",
+                    left: hoverIdx > normalizedData.length - 4 ? "90%" : hoverIdx < 3 ? "10%" : "50%",
                     transform: "translateX(-50%) rotate(45deg)",
                     width: 8,
                     height: 8,
