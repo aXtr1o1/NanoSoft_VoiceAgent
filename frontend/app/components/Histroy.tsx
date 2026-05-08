@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { createUserHeader } from "../api/users";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -649,7 +649,6 @@ function SessionRow({
 // ─── AgentCard ────────────────────────────────────────────────────────────────
 
 const AGENT_MENU_ITEMS = [
-  { label: "Edit", icon: "✎" },
   { label: "Retry agent", icon: "↺" },
   { label: "Clear history", icon: "✕", danger: true },
 ];
@@ -835,6 +834,51 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
   const [fetchedAgents, setFetchedAgents] = useState<Agent[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+
+  const closedByBackRef = useRef(false);
+
+  useEffect(() => {
+    if (selected) {
+      closedByBackRef.current = false;
+      window.history.pushState({ modal: 'transcript' }, '', '');
+
+      // Lock background scroll
+      const scrollY = window.scrollY;
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${scrollY}px`;
+      document.body.style.width = '100%';
+      document.body.style.overflow = 'hidden';
+
+      const handlePopState = (e: PopStateEvent) => {
+        closedByBackRef.current = true;
+        setSelected(null);
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      
+      return () => {
+        window.removeEventListener('popstate', handlePopState);
+        
+        // Unlock background scroll
+        const scrollY = document.body.style.top;
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        document.body.style.overflow = '';
+        if (scrollY) {
+          window.scrollTo(0, parseInt(scrollY, 10) * -1);
+        }
+
+        if (!closedByBackRef.current) {
+          try {
+            window.history.back();
+          } catch (e) {
+            console.warn("Failed to go back in history", e);
+          }
+        }
+      };
+    }
+  }, [selected]);
 
   const userIdForHistory = useMemo(
     () =>

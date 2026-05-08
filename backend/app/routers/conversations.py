@@ -118,6 +118,18 @@ def delete_agent_conversations(agent_id: UUID, user_id: UUID, db: Session = Depe
         logger.warning(f"Agent not found or ownership check failed | agent_id={agent_id}")
         raise HTTPException(status_code=404, detail="Agent not found.")
 
+    # Find all conversation IDs for this agent
+    conversations_to_delete = db.query(Conversation).filter(
+        Conversation.agent_id == agent_id,
+        Conversation.user_id == user_id
+    ).all()
+    conv_ids = [c.id for c in conversations_to_delete]
+
+    # Delete associated data collection results first
+    db.query(DataCollectionResult).filter(
+        DataCollectionResult.conversation_id.in_(conv_ids)
+    ).delete(synchronize_session=False)
+
     # Delete all conversations
     deleted_count = db.query(Conversation).filter(
         Conversation.agent_id == agent_id,
