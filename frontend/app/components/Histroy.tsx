@@ -649,7 +649,6 @@ function SessionRow({
 // ─── AgentCard ────────────────────────────────────────────────────────────────
 
 const AGENT_MENU_ITEMS = [
-  { label: "Retry agent", icon: "↺" },
   { label: "Clear history", icon: "✕", danger: true },
 ];
 
@@ -793,7 +792,7 @@ function AgentCard({
                   color: item.danger ? "#ff5555" : "var(--fg)",
                   cursor: "pointer",
                   background: "var(--bg)",
-                  borderTop: i === AGENT_MENU_ITEMS.length - 1 ? "1px solid var(--border)" : "none",
+                  borderTop: "none",
                   transition: "background 0.1s",
                   userSelect: "none",
                 }}
