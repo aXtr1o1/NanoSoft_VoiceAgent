@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 type KnowledgeBaseListItem = {
   id: string;
@@ -6,6 +7,11 @@ type KnowledgeBaseListItem = {
   elevenlabs_kb_id: string;
   type: string;
   created_at: string;
+  kb_metadata?: {
+    text?: string;
+    url?: string;
+    filename?: string;
+  };
 };
 
 type KnowledgeBaseProps = {
@@ -19,6 +25,34 @@ function DotsIcon() {
       <circle cx="3" cy="8" r="1.5" fill="currentColor" />
       <circle cx="8" cy="8" r="1.5" fill="currentColor" />
       <circle cx="13" cy="8" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ListLinkIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+function ListTextIcon() {
+  return (
+    <span style={{ fontSize: 16, fontWeight: 500, opacity: 0.8, color: "var(--fg)", width: 18, textAlign: "center", display: "inline-block" }}>
+      T
+    </span>
+  );
+}
+
+function ListFileIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="16" y1="13" x2="8" y2="13" />
+      <line x1="16" y1="17" x2="8" y2="17" />
     </svg>
   );
 }
@@ -159,6 +193,40 @@ function RenameModal({
   );
 }
 
+function KBMetaPreview({ meta }: { meta?: { text?: string; url?: string; filename?: string } }) {
+  if (!meta) {
+    return (
+      <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
+        No content preview available for this document.
+      </div>
+    );
+  }
+  return (
+    <>
+      {meta.text ? (
+        <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--fg)", whiteSpace: "pre-wrap" }}>
+          {meta.text}
+        </div>
+      ) : null}
+      {meta.url ? (
+        <a
+          href={meta.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ fontSize: 13, color: "var(--fg)", wordBreak: "break-all" }}
+        >
+          {meta.url}
+        </a>
+      ) : null}
+      {meta.filename ? (
+        <div style={{ fontSize: 13, color: "var(--fg)", fontWeight: 600 }}>
+          📄 {meta.filename}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: backendUrlProp = "" }: KnowledgeBaseProps) {
   const [isAddFilesOpen, setIsAddFilesOpen] = useState(false);
   const [isCreateTextOpen, setIsCreateTextOpen] = useState(false);
@@ -178,8 +246,36 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
+  const [showTextValidation, setShowTextValidation] = useState(false);
+  const [showUrlValidation, setShowUrlValidation] = useState(false);
+  const [showFileValidation, setShowFileValidation] = useState(false);
+  const [saveButtonRef, setSaveButtonRef] = useState<HTMLButtonElement | null>(null);
 
   const BACKEND_URL = backendUrlProp || process.env.NEXT_PUBLIC_BACKEND_URL || "";
+
+  // Lock background scroll when any modal is open
+  useEffect(() => {
+    const isAnyModalOpen = isAddFilesOpen || isCreateTextOpen || isAddUrlOpen || !!activeKnowledgeBase;
+
+    if (isAnyModalOpen) {
+      if (document.body.style.position !== 'fixed') {
+        const scrollY = window.scrollY;
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollY}px`;
+        document.body.style.width = '100%';
+        document.body.style.overflow = 'hidden';
+      }
+    } else {
+      const scrollY = document.body.style.top;
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      document.body.style.overflow = '';
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY, 10) * -1);
+      }
+    }
+  }, [isAddFilesOpen, isCreateTextOpen, isAddUrlOpen, activeKnowledgeBase]);
 
   const getUserId = useCallback(() => {
     if (userIdProp) return userIdProp;
@@ -208,7 +304,14 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       }
 
       const data = await response.json();
-      setKnowledgeBases(Array.isArray(data) ? (data as KnowledgeBaseListItem[]) : []);
+      if (Array.isArray(data)) {
+        const sorted = (data as KnowledgeBaseListItem[]).sort((a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        setKnowledgeBases(sorted);
+      } else {
+        setKnowledgeBases([]);
+      }
     } catch {
       setKnowledgeBases([]);
     } finally {
@@ -216,9 +319,37 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
     }
   }, [BACKEND_URL, getUserId]);
 
+  // Consolidated effect for handling mobile back button / history
+  useEffect(() => {
+    const isAnyModalOpen = !!(activeKnowledgeBase || isCreateTextOpen || isAddFilesOpen || isAddUrlOpen || confirmDeleteId || renameId);
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (activeKnowledgeBase) {
+        setActiveKnowledgeBase(null);
+      } else {
+        setIsCreateTextOpen(false);
+        setIsAddFilesOpen(false);
+        setIsAddUrlOpen(false);
+        setConfirmDeleteId(null);
+        setRenameId(null);
+      }
+    };
+
+    if (isAnyModalOpen) {
+      window.history.pushState({ modal: 'kb-action' }, '', '');
+      window.addEventListener('popstate', handlePopState);
+    }
+
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeKnowledgeBase, isCreateTextOpen, isAddFilesOpen, isAddUrlOpen, confirmDeleteId, renameId]);
+
+
+
   useEffect(() => {
     fetchKnowledgeBases();
   }, [fetchKnowledgeBases]);
+
+
 
   const handleCreateText = async () => {
     const userId = getUserId();
@@ -550,7 +681,16 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                         gap: 10,
                       }}
                     >
-                      <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div style={{ color: "var(--muted-2)", display: "flex", alignItems: "center", width: 24, justifyContent: "center" }}>
+                          {kb.type === "url" && <ListLinkIcon />}
+                          {kb.type === "text" && <ListTextIcon />}
+                          {kb.type === "file" && <ListFileIcon />}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                        </div>
+                      </div>
                       <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
 
                       <div style={{ position: "relative" }}>
@@ -687,12 +827,13 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 24,
-                    lineHeight: 1,
                     background: "var(--surface-2)",
+                    color: "var(--muted-2)"
                   }}
                 >
-                  T
+                  {activeKnowledgeBase.type === "url" && <ListLinkIcon />}
+                  {activeKnowledgeBase.type === "text" && <ListTextIcon />}
+                  {activeKnowledgeBase.type === "file" && <ListFileIcon />}
                 </div>
                 <div>
                   <div style={{ color: "var(--muted-2)", fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", marginBottom: 3 }}>Knowledge Base</div>
@@ -729,20 +870,12 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             >
               <div style={{ padding: "18px", borderRight: "1px solid var(--border)", overflow: "auto" }}>
                 <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Document ID</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, wordBreak: "break-all", color: "var(--fg)" }}>{activeKnowledgeBase.elevenlabs_kb_id}</div>
-                </div>
-                <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Type</div>
                   <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, textTransform: "capitalize", color: "var(--fg)" }}>{activeKnowledgeBase.type}</div>
                 </div>
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Last Updated</div>
                   <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>{formatDate(activeKnowledgeBase.created_at)}</div>
-                </div>
-                <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Source</div>
-                  <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: "var(--fg)" }}>ElevenLabs ConvAI Knowledge Base</div>
                 </div>
               </div>
 
@@ -760,12 +893,8 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
                     Name: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.name}</span>
                   </div>
-                  <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
-                    Backend ID: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.id}</span>
-                  </div>
-                  <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--muted-2)" }}>
-                    Full file content preview is not stored in local DB. This panel shows saved metadata for the selected knowledge base.
-                  </div>
+
+                  <KBMetaPreview meta={activeKnowledgeBase.kb_metadata} />
                 </div>
               </div>
             </div>
@@ -886,21 +1015,70 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               </label>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18, position: "relative" }}>
+              <AnimatePresence>
+                {showFileValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>Please select a file to upload</span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("file")}
-                disabled={!selectedFile || isAddingFile}
+                onMouseEnter={() => {
+                  if (!selectedFile) {
+                    setShowFileValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowFileValidation(false)}
+                onClick={() => {
+                  if (!selectedFile) return;
+                  setConfirmAction("file");
+                }}
                 style={{
                   border: "none",
-                  background: !selectedFile || isAddingFile ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !selectedFile || isAddingFile ? "not-allowed" : "pointer",
+                  cursor: (!selectedFile || isAddingFile) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isAddingFile ? "Adding..." : "Upload File"}
@@ -999,21 +1177,70 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18, position: "relative" }}>
+              <AnimatePresence>
+                {showTextValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>Please fill in both Name and Content</span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("text")}
-                disabled={!textName.trim() || !textContent.trim() || isCreatingText}
+                onMouseEnter={() => {
+                  if (!textName.trim() || !textContent.trim()) {
+                    setShowTextValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowTextValidation(false)}
+                onClick={() => {
+                  if (!textName.trim() || !textContent.trim()) return;
+                  setConfirmAction("text");
+                }}
                 style={{
                   border: "none",
-                  background: !textName.trim() || !textContent.trim() || isCreatingText ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: isCreatingText ? "#6b7280" : "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !textName.trim() || !textContent.trim() || isCreatingText ? "not-allowed" : "pointer",
+                  cursor: (!textName.trim() || !textContent.trim() || isCreatingText) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isCreatingText ? "Creating..." : "Save as Text"}
@@ -1094,7 +1321,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Address</div>
               <input
-                type="text"
+                type="url"
                 placeholder="https://example.com/docs"
                 value={urlAddress}
                 onChange={(event) => setUrlAddress(event.target.value)}
@@ -1113,21 +1340,76 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", position: "relative" }}>
+              <AnimatePresence>
+                {showUrlValidation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.9 }}
+                    style={{
+                      position: "absolute",
+                      bottom: "calc(100% + 12px)",
+                      right: 0,
+                      background: "var(--bg)",
+                      border: "1px solid #ff4d4d",
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      boxShadow: "0 8px 30px rgba(255, 77, 77, 0.15)",
+                      zIndex: 300,
+                      color: "#ff4d4d",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      pointerEvents: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span>
+                        {!urlName.trim() || !urlAddress.trim() 
+                          ? "Please fill in both Name and URL" 
+                          : "Only enter URL"}
+                      </span>
+                    </div>
+                    <div style={{
+                      position: "absolute",
+                      top: "100%",
+                      right: 24,
+                      width: 0, height: 0,
+                      borderLeft: "6px solid transparent",
+                      borderRight: "6px solid transparent",
+                      borderTop: "6px solid #ff4d4d",
+                    }} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <button
                 type="button"
-                onClick={() => setConfirmAction("url")}
-                disabled={!urlName.trim() || !urlAddress.trim() || isAddingUrl}
+                onMouseEnter={() => {
+                  const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
+                  if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) {
+                    setShowUrlValidation(true);
+                  }
+                }}
+                onMouseLeave={() => setShowUrlValidation(false)}
+                onClick={() => {
+                  const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
+                  if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) return;
+                  setConfirmAction("url");
+                }}
                 style={{
                   border: "none",
-                  background: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "#6b7280" : "#111",
-                  color: "#fff",
+                  background: isAddingUrl ? "#6b7280" : "var(--fg)",
+                  color: "var(--bg)",
                   borderRadius: 12,
                   padding: "10px 16px",
                   fontSize: 14,
                   fontWeight: 600,
                   letterSpacing: "0.2px",
-                  cursor: !urlName.trim() || !urlAddress.trim() || isAddingUrl ? "not-allowed" : "pointer",
+                  cursor: (!urlName.trim() || !urlAddress.trim() || isAddingUrl) ? "not-allowed" : "pointer",
+                  transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
+                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                 }}
               >
                 {isAddingUrl ? "Adding..." : "Import URL"}

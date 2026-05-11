@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 type DashboardAgent = {
   id: string;
@@ -17,6 +18,8 @@ type DashboardProps = {
   userId: string;
   backendUrl: string;
   onDeleteAgent?: (agentId: string) => void;
+  onEditAgent?: (agent: DashboardAgent) => void;
+  onAddAgent?: () => void;
   refreshTrigger?: number;
 };
 
@@ -69,7 +72,7 @@ function formatDate(value: string): string {
   });
 }
 
-export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
+export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, backendUrl, onDeleteAgent, onEditAgent, onAddAgent, showOnlyTable = false, refreshTrigger = 0 }: DashboardProps & { showOnlyTable?: boolean }) {
   const [conversations, setConversations] = useState<any[]>([]);
   const [sessionCounts, setSessionCounts] = useState<Record<string, number>>({});
   const [selectedTimeframe, setSelectedTimeframe] = useState("Daily");
@@ -116,8 +119,6 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     };
 
     fetchSessionCounts();
-    const interval = setInterval(fetchSessionCounts, 30000);
-    return () => clearInterval(interval);
   }, [userId, backendUrl, refreshTrigger]);
 
   // Auto-scroll chart to the end (Latest Week) on load
@@ -381,14 +382,57 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     if (conversationsToday.length === 0) return "00:00";
     // Many conversation logs have 'duration' in seconds. If not, we fallback to a plausible average for voice agents.
     const durations = conversationsToday
-      .map(c => c.duration || c.duration_seconds || 0)
+      .map(c => {
+        if (c.duration || c.duration_seconds) return c.duration || c.duration_seconds;
+
+        // Dynamic fallback: Check transcript for the last message's timestamp
+        if (Array.isArray(c.transcript) && c.transcript.length > 0) {
+          const lastMsg = c.transcript[c.transcript.length - 1];
+          // ElevenLabs transcript items often have time_in_call_secs
+          if (lastMsg && typeof lastMsg.time_in_call_secs === 'number') {
+            return lastMsg.time_in_call_secs;
+          }
+          // Rough estimate if no timestamps: 5 seconds per turn
+          return c.transcript.length * 5;
+        }
+        return 0;
+      })
       .filter(d => d > 0);
 
-    if (durations.length === 0) return "01:15"; // Default plausible fallback if duration is missing from logs
+    if (durations.length === 0) return "00:00";
 
     const avgSeconds = durations.reduce((a, b) => a + b, 0) / durations.length;
     const mins = Math.floor(avgSeconds / 60);
     const secs = Math.floor(avgSeconds % 60);
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  })();
+
+  const avgCallTime = (() => {
+    if (conversations.length === 0) return "00:00";
+    const durations = conversations
+      .map(c => {
+        if (c.duration || c.duration_seconds) return c.duration || c.duration_seconds;
+        if (Array.isArray(c.transcript) && c.transcript.length > 0) {
+          const lastMsg = c.transcript[c.transcript.length - 1];
+          if (lastMsg && typeof lastMsg.time_in_call_secs === 'number') {
+            return lastMsg.time_in_call_secs;
+          }
+          return c.transcript.length * 5;
+        }
+        return 0;
+      })
+      .filter(d => d > 0);
+
+    const totalSeconds = durations.reduce((a, b) => a + b, 0);
+    const avgSeconds = durations.length > 0 ? totalSeconds / durations.length : 0;
+    
+    const hours = Math.floor(avgSeconds / 3600);
+    const mins = Math.floor((avgSeconds % 3600) / 60);
+    const secs = Math.floor(avgSeconds % 60);
+    
+    if (hours > 0) {
+      return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   })();
 
@@ -406,7 +450,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     return (
       <div className="w-full px-4 md:px-6 py-5" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="panel" style={{ padding: 14 }}>
-          <h3 style={{ margin: 0, marginBottom: 10, fontSize: 16 }}>Agents</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Agents</h3>
+          </div>
           {!deployedBaseUrl && (
             <div
               style={{
@@ -521,6 +567,28 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setMenuOpenId(null);
+                                      if (onEditAgent) onEditAgent(agent);
+                                    }}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                                    onMouseLeave={(e) => e.currentTarget.style.background = "var(--bg)"}
+                                    style={{
+                                      display: "flex", alignItems: "center", gap: 8,
+                                      padding: "8px 12px", fontSize: 12, fontWeight: 500,
+                                      color: "var(--fg)",
+                                      cursor: "pointer", background: "var(--bg)",
+                                      transition: "background 0.1s",
+                                      borderBottom: "1px solid var(--border)"
+                                    }}
+                                  >
+                                    <span style={{ fontSize: 12 }}>✎</span>
+                                    Edit
+                                  </div>
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setMenuOpenId(null);
                                       if (onDeleteAgent) onDeleteAgent(agent.id);
                                     }}
                                     onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,85,85,0.12)"}
@@ -586,7 +654,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Total Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{totalAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading ? "..." : totalAgents}</div>
         </div>
         <div
           className="panel"
@@ -595,7 +663,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Active Agents</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{activeAgents}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isLoading || isSyncing ? "..." : activeAgents}</div>
         </div>
         <div
           className="panel"
@@ -604,7 +672,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
           }}
         >
           <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Calls Today</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{callsToday}</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : callsToday}</div>
         </div>
         <div
           className="panel"
@@ -612,8 +680,8 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
             padding: 14,
           }}
         >
-          <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Avg Resolution</div>
-          <div style={{ fontSize: 28, fontWeight: 740 }}>{avgResolution}</div>
+          <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em" }}>Avg Call Time</div>
+          <div style={{ fontSize: 28, fontWeight: 740 }}>{isSyncing ? "..." : avgCallTime}</div>
         </div>
       </div>
 
@@ -714,6 +782,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
               </div>
 
               <svg
+                key={`chart-svg-${selectedTimeframe}-${selectedAgentId}-${refreshTrigger}-${!isLoading}`}
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
                 onMouseMove={handleMouseMove}
@@ -726,13 +795,17 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     <stop offset="100%" stopColor="var(--fg)" stopOpacity="0" />
                   </linearGradient>
                   <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feGaussianBlur stdDeviation="0.6" result="blur" />
+                    <feGaussianBlur stdDeviation="0.3" result="blur" />
                     <feComposite in="SourceGraphic" in2="blur" operator="over" />
                   </filter>
                 </defs>
 
                 {/* Bezier Area Path */}
-                <path
+                <motion.path
+                  key={`area-${selectedTimeframe}-${selectedAgentId}-${refreshTrigger}`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 0.5 }}
+                  transition={{ duration: 4, delay: 2 }}
                   d={`M 0,100 ${normalizedData.map((v, i, arr) => {
                     if (i === 0) return `L 0,${100 - v}`;
                     const prevX = ((i - 1) / (arr.length - 1)) * 100;
@@ -741,26 +814,34 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     return `C ${midX},${100 - arr[i - 1]} ${midX},${100 - v} ${currX},${100 - v}`;
                   }).join(" ")} L 100,100 Z`}
                   fill="url(#areaGradient)"
-                  style={{ transition: "opacity 0.6s ease" }}
                 />
 
-                {/* Bezier Line Path */}
-                <path
-                  d={`M 0,${100 - normalizedData[0]} ${normalizedData.map((v, i, arr) => {
-                    if (i === 0) return "";
-                    const prevX = ((i - 1) / (arr.length - 1)) * 100;
-                    const currX = (i / (arr.length - 1)) * 100;
-                    const midX = (prevX + currX) / 2;
-                    return `C ${midX},${100 - arr[i - 1]} ${midX},${100 - v} ${currX},${100 - v}`;
-                  }).join(" ")}`}
-                  fill="none"
-                  stroke="var(--fg)"
-                  strokeWidth="0.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  filter="url(#glow)"
-                  style={{ transition: "opacity 0.6s ease", opacity: 0.7 }}
-                />
+                {/* Bezier Line Path - Only render when loaded to prevent double animation */}
+                {!isLoading && (
+                  <motion.path
+                    key={`line-${selectedTimeframe}-${selectedAgentId}-${refreshTrigger}`}
+                    initial={{ pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{
+                      pathLength: { duration: 4, ease: [0.22, 1, 0.36, 1] },
+                      opacity: { duration: 1 }
+                    }}
+                    d={`M 0,${100 - normalizedData[0]} ${normalizedData.map((v, i, arr) => {
+                      if (i === 0) return "";
+                      const prevX = ((i - 1) / (arr.length - 1)) * 100;
+                      const currX = (i / (arr.length - 1)) * 100;
+                      const midX = (prevX + currX) / 2;
+                      return `C ${midX},${100 - arr[i - 1]} ${midX},${100 - v} ${currX},${100 - v}`;
+                    }).join(" ")}`}
+                    fill="none"
+                    stroke="var(--fg)"
+                    strokeWidth="0.6"
+                    strokeOpacity="0.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    filter="url(#glow)"
+                  />
+                )}
 
                 {hoverIdx !== null && (
                   <>
@@ -886,7 +967,11 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
         </div>
       </div>
       {/* Agent Performance Analytics (Vertical Clustered Chart) */}
-      <div className="panel" style={{ padding: "24px 20px" }}>
+      <div
+        key={`performance-panel-${refreshTrigger}-${!isLoading}`}
+        className="panel"
+        style={{ padding: "24px 20px" }}
+      >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 32 }}>
           <div>
             <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: "-0.02em" }}>Performance Analytics</div>
@@ -894,11 +979,10 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
               Showing last 14 days of activity (Scroll to see more)
             </div>
           </div>
-          {/* Legend */}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "60%" }}>
             {agentComparisonStats.map((cat) => (
               <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <div style={{ width: 10, height: 10, borderRadius: 3, background: (cat as any).color }} />
+                <div style={{ width: 10, height: 10, borderRadius: 3, background: cat.color }} />
                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)" }}>{cat.name}</span>
               </div>
             ))}
@@ -934,7 +1018,9 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
               </div>
             ))}
 
-            <div style={{ display: "flex", width: "100%", height: "100%", alignItems: "flex-end", position: "relative", zIndex: 1 }}>
+            <div
+              style={{ display: "flex", width: "100%", height: "100%", alignItems: "flex-end", position: "relative", zIndex: 1 }}
+            >
               {chartDays.map((targetDate, dIdx) => (
                 <div key={targetDate.getTime()} style={{
                   flex: "0 0 calc(100% / 14)", // Exactly 1/14th width
@@ -944,25 +1030,43 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                   height: "100%",
                   scrollSnapAlign: "start"
                 }}>
-                  <div style={{ display: "flex", alignItems: "flex-end", gap: 1, height: "100%", justifyContent: "center" }}>
-                    {agentComparisonStats.map((cat) => {
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: "100%", justifyContent: "center" }}>
+                    {agentComparisonStats.map((cat, idx) => {
                       const val = cat.daily[dIdx];
+                      if (val <= 0) return null; // Skip rendering if no data to remove gaps
                       const height = (val / maxCompVal) * 100;
+                      
                       return (
-                        <div key={cat.id} style={{ position: "relative", width: 8, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-                          {val > 0 && (
-                            <div style={{ position: "absolute", bottom: `calc(${height}% + 4px)`, left: "50%", transform: "translateX(-50%)", fontSize: 8, fontWeight: 900, color: "var(--fg)", zIndex: 10 }}>
-                              {val}
-                            </div>
-                          )}
-                          <div
+                        <div key={cat.id} style={{ position: "relative", width: 12, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+                          <motion.div
+                            initial={{ opacity: 0, y: 5 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.4, delay: 2 + (dIdx * 0.05) + (cat.id.length * 0.01) }}
+                            style={{
+                              position: "absolute",
+                              bottom: `calc(${height}% + 4px)`,
+                              left: "50%",
+                              transform: "translateX(-50%)",
+                              fontSize: 8,
+                              fontWeight: 900,
+                              color: "var(--fg)",
+                              zIndex: 10,
+                              whiteSpace: "nowrap"
+                            }}
+                          >
+                            {val}
+                          </motion.div>
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: `${height}%`, opacity: 1 }}
+                            transition={{
+                              height: { duration: 2, ease: [0.4, 0, 0.2, 1], delay: (dIdx * 0.05) + (cat.id.length * 0.01) },
+                              opacity: { duration: 0.4 }
+                            }}
                             style={{
                               width: "100%",
-                              height: `${height}%`,
-                              background: (cat as any).color,
+                              background: cat.color,
                               borderRadius: "1px 1px 0 0",
-                              transition: "height 0.8s cubic-bezier(0.4, 0, 0.2, 1)",
-                              opacity: val > 0 ? 1 : 0.08,
                             }}
                           />
                         </div>
@@ -970,7 +1074,13 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
                     })}
                   </div>
                   {/* Date Label Only */}
-                  <div style={{ marginTop: 16, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{
+                    marginTop: 16,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    width: "100%",
+                  }}>
                     <div style={{
                       fontSize: 10,
                       fontWeight: 800,

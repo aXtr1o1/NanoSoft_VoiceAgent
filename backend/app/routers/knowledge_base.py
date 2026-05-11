@@ -79,6 +79,7 @@ async def create_knowledge_base(
                 raise HTTPException(status_code=400, detail="Content required for text KB")
             logger.info(f"Creating text KB | name={name} | content_length={len(content)}")
             kb_id = await create_kb_from_text(name, content)
+            kb_metadata = {"text": content}
         
         elif kb_type == "file":
             if not file:
@@ -102,12 +103,14 @@ async def create_knowledge_base(
                 if os.path.exists(temp_path):
                     os.remove(temp_path)
                     logger.debug(f"Temp file deleted | path={temp_path}")
+            kb_metadata = {"filename": file.filename}
         
         elif kb_type == "url":
             if not url:
                 raise HTTPException(status_code=400, detail="URL required for url KB")
             logger.info(f"Creating URL KB | name={name} | url={url}")
             kb_id = await create_kb_from_url(name, url)
+            kb_metadata = {"url": url}
     
     except HTTPException:
         raise
@@ -120,7 +123,8 @@ async def create_knowledge_base(
         user_id=user_id,
         name=name,
         elevenlabs_kb_id=kb_id,
-        type=kb_type
+        type=kb_type,
+        kb_metadata=kb_metadata
     )
     db.add(kb)
     db.commit()
@@ -139,7 +143,7 @@ def list_knowledge_bases(user_id: UUID, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    kbs = db.query(KnowledgeBase).filter(KnowledgeBase.user_id == user_id).all()
+    kbs = db.query(KnowledgeBase).filter(KnowledgeBase.user_id == user_id).order_by(KnowledgeBase.created_at.desc()).all()
     logger.info(f"Found {len(kbs)} KBs | user_id={user_id}")
     return kbs
 

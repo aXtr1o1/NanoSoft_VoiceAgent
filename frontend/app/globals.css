@@ -228,12 +228,14 @@ html.theme-light .NanoSoft-sidebar {
 .NanoSoft-main::-webkit-scrollbar {
   width: 10px;
 }
+
 .NanoSoft-main::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.10);
   border-radius: 999px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
+
 .NanoSoft-main::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.18);
   border: 3px solid transparent;
@@ -464,11 +466,13 @@ html.theme-light a:hover {
   .NanoSoft-root {
     flex-direction: column;
   }
+
   .NanoSoft-sidebar {
     width: 100%;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
+
   .NanoSoft-main {
     height: auto;
     padding: 18px;
@@ -476,12 +480,10 @@ html.theme-light a:hover {
 }
 
 /* Scrollbar Utils */
-.hide-scrollbar, .no-scrollbar {
-  -ms-overflow-style: none !important; /* IE and Edge */
-  scrollbar-width: none !important; /* Firefox */
-}
-.hide-scrollbar::-webkit-scrollbar, .no-scrollbar::-webkit-scrollbar {
-  display: none !important; /* Chrome, Safari and Opera */
-  width: 0 !important;
-  height: 0 !important;
+.hide-scrollbar,
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  /* IE and Edge */
+  scrollbar-width: none !important;
+  /* Firefox */
 }
