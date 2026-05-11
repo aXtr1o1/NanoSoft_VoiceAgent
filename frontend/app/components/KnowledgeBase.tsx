@@ -255,7 +255,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
   // Lock background scroll when any modal is open
   useEffect(() => {
-    const isAnyModalOpen = isAddFilesOpen || isCreateTextOpen || isAddUrlOpen;
+    const isAnyModalOpen = isAddFilesOpen || isCreateTextOpen || isAddUrlOpen || !!activeKnowledgeBase;
 
     if (isAnyModalOpen) {
       if (document.body.style.position !== 'fixed') {
@@ -275,7 +275,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
         window.scrollTo(0, parseInt(scrollY, 10) * -1);
       }
     }
-  }, [isAddFilesOpen, isCreateTextOpen, isAddUrlOpen]);
+  }, [isAddFilesOpen, isCreateTextOpen, isAddUrlOpen, activeKnowledgeBase]);
 
   const getUserId = useCallback(() => {
     if (userIdProp) return userIdProp;
