@@ -255,7 +255,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
   // Lock background scroll when any modal is open
   useEffect(() => {
-    const isAnyModalOpen = isAddFilesOpen || isCreateTextOpen || isAddUrlOpen;
+    const isAnyModalOpen = isAddFilesOpen || isCreateTextOpen || isAddUrlOpen || !!activeKnowledgeBase;
 
     if (isAnyModalOpen) {
       if (document.body.style.position !== 'fixed') {
@@ -868,7 +868,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 minHeight: 0,
               }}
             >
-              <div style={{ padding: "18px", borderRight: "1px solid var(--border)", overflow: "auto" }}>
+              <div style={{ padding: "18px", borderRight: "1px solid var(--border)", overflow: "auto", overscrollBehavior: "contain" }}>
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 500, letterSpacing: "0.2px", color: "var(--muted-2)" }}>Type</div>
                   <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4, textTransform: "capitalize", color: "var(--fg)" }}>{activeKnowledgeBase.type}</div>
@@ -879,7 +879,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 </div>
               </div>
 
-              <div style={{ padding: "18px", overflow: "auto" }}>
+              <div style={{ padding: "18px", overflow: "auto", overscrollBehavior: "contain" }}>
                 <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.1px", marginBottom: 10, color: "var(--fg)" }}>Document Details</div>
                 <div
                   style={{
