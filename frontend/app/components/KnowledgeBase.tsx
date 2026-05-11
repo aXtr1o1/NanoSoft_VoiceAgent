@@ -57,6 +57,34 @@ function ListFileIcon() {
   );
 }
 
+function ListLinkIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
+function ListTextIcon() {
+  return (
+    <span style={{ fontSize: 16, fontWeight: 500, opacity: 0.8, color: "var(--fg)", width: 18, textAlign: "center", display: "inline-block" }}>
+      T
+    </span>
+  );
+}
+
+function ListFileIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="16" y1="13" x2="8" y2="13" />
+      <line x1="16" y1="17" x2="8" y2="17" />
+    </svg>
+  );
+}
+
 function ConfirmationModal({
   title,
   message,
@@ -312,6 +340,14 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       } else {
         setKnowledgeBases([]);
       }
+      if (Array.isArray(data)) {
+        const sorted = (data as KnowledgeBaseListItem[]).sort((a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        setKnowledgeBases(sorted);
+      } else {
+        setKnowledgeBases([]);
+      }
     } catch {
       setKnowledgeBases([]);
     } finally {
@@ -345,9 +381,37 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
 
 
+  // Consolidated effect for handling mobile back button / history
+  useEffect(() => {
+    const isAnyModalOpen = !!(activeKnowledgeBase || isCreateTextOpen || isAddFilesOpen || isAddUrlOpen || confirmDeleteId || renameId);
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (activeKnowledgeBase) {
+        setActiveKnowledgeBase(null);
+      } else {
+        setIsCreateTextOpen(false);
+        setIsAddFilesOpen(false);
+        setIsAddUrlOpen(false);
+        setConfirmDeleteId(null);
+        setRenameId(null);
+      }
+    };
+
+    if (isAnyModalOpen) {
+      window.history.pushState({ modal: 'kb-action' }, '', '');
+      window.addEventListener('popstate', handlePopState);
+    }
+
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeKnowledgeBase, isCreateTextOpen, isAddFilesOpen, isAddUrlOpen, confirmDeleteId, renameId]);
+
+
+
   useEffect(() => {
     fetchKnowledgeBases();
   }, [fetchKnowledgeBases]);
+
+
 
 
 
@@ -691,6 +755,16 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                           <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
                         </div>
                       </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div style={{ color: "var(--muted-2)", display: "flex", alignItems: "center", width: 24, justifyContent: "center" }}>
+                          {kb.type === "url" && <ListLinkIcon />}
+                          {kb.type === "text" && <ListTextIcon />}
+                          {kb.type === "file" && <ListFileIcon />}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column" }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
+                        </div>
+                      </div>
                       <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
 
                       <div style={{ position: "relative" }}>
@@ -829,8 +903,12 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                     justifyContent: "center",
                     background: "var(--surface-2)",
                     color: "var(--muted-2)"
+                    color: "var(--muted-2)"
                   }}
                 >
+                  {activeKnowledgeBase.type === "url" && <ListLinkIcon />}
+                  {activeKnowledgeBase.type === "text" && <ListTextIcon />}
+                  {activeKnowledgeBase.type === "file" && <ListFileIcon />}
                   {activeKnowledgeBase.type === "url" && <ListLinkIcon />}
                   {activeKnowledgeBase.type === "text" && <ListTextIcon />}
                   {activeKnowledgeBase.type === "file" && <ListFileIcon />}
@@ -893,6 +971,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
                     Name: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.name}</span>
                   </div>
+
 
                   <KBMetaPreview meta={activeKnowledgeBase.kb_metadata} />
                 </div>
@@ -1069,6 +1148,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 }}
                 style={{
                   border: "none",
+                  background: "var(--fg)",
                   background: "var(--fg)",
                   color: "var(--bg)",
                   borderRadius: 12,
@@ -1322,6 +1402,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Address</div>
               <input
                 type="url"
+                type="url"
                 placeholder="https://example.com/docs"
                 value={urlAddress}
                 onChange={(event) => setUrlAddress(event.target.value)}
@@ -1370,6 +1451,11 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                           ? "Please fill in both Name and URL" 
                           : "Only enter URL"}
                       </span>
+                      <span>
+                        {!urlName.trim() || !urlAddress.trim() 
+                          ? "Please fill in both Name and URL" 
+                          : "Only enter URL"}
+                      </span>
                     </div>
                     <div style={{
                       position: "absolute",
@@ -1389,11 +1475,15 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                 onMouseEnter={() => {
                   const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
                   if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) {
+                  const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
+                  if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) {
                     setShowUrlValidation(true);
                   }
                 }}
                 onMouseLeave={() => setShowUrlValidation(false)}
                 onClick={() => {
+                  const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
+                  if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) return;
                   const isValidUrl = /^https?:\/\/.+/.test(urlAddress.trim());
                   if (!urlName.trim() || !urlAddress.trim() || !isValidUrl) return;
                   setConfirmAction("url");
