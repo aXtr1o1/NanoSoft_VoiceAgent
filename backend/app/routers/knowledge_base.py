@@ -143,7 +143,7 @@ def list_knowledge_bases(user_id: UUID, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    kbs = db.query(KnowledgeBase).filter(KnowledgeBase.user_id == user_id).all()
+    kbs = db.query(KnowledgeBase).filter(KnowledgeBase.user_id == user_id).order_by(KnowledgeBase.created_at.desc()).all()
     logger.info(f"Found {len(kbs)} KBs | user_id={user_id}")
     return kbs
 

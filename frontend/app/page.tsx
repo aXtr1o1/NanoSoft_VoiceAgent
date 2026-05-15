@@ -432,6 +432,7 @@ function DashboardContent() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
 
+
   // Reset Agent Configuration form every time the modal opens, UNLESS we are editing.
   useEffect(() => {
     // If modal is closed, or if we have an ID (EDIT MODE), do NOT reset.
@@ -539,6 +540,31 @@ function DashboardContent() {
   useEffect(() => () => stopPreview(), [stopPreview]);
 
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
+
+  // Lock background scroll when mobile menu or any modal is open
+  useEffect(() => {
+    const isAnyModalOpen = isMobileMenuOpen || isConfigModalOpen || isVoiceModalOpen || isLLMModalOpen;
+
+    if (isAnyModalOpen) {
+      // Only set if not already fixed (to prevent resetting scroll position when switching modals)
+      if (document.body.style.position !== 'fixed') {
+        const scrollY = window.scrollY;
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollY}px`;
+        document.body.style.width = '100%';
+        document.body.style.overflow = 'hidden';
+      }
+    } else {
+      const scrollY = document.body.style.top;
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.width = '';
+      document.body.style.overflow = '';
+      if (scrollY) {
+        window.scrollTo(0, parseInt(scrollY, 10) * -1);
+      }
+    }
+  }, [isMobileMenuOpen, isConfigModalOpen, isVoiceModalOpen, isLLMModalOpen]);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [isVoicesLoading, setIsVoicesLoading] = useState(true);
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
@@ -627,7 +653,10 @@ function DashboardContent() {
         .then(res => res.json())
         .then(data => {
           const list = Array.isArray(data) ? (data as KnowledgeBaseOption[]) : [];
-          setKnowledgeBases(list);
+          const sorted = list.sort((a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+          setKnowledgeBases(sorted);
         })
         .catch(() => setKnowledgeBases([]))
         .finally(() => setIsKnowledgeBasesLoading(false));
@@ -693,14 +722,14 @@ function DashboardContent() {
 
   const onEditAgentTriggered = async (agent: any) => {
     console.log("[Edit] Triggered for agent:", agent);
-    
+
     // 1. Set the database ID for the PATCH request later
     setEditingAgentId(agent.id);
     setAgentName(agent.name);
-    
+
     // 2. Open modal immediately
     setIsConfigModalOpen(true);
-    
+
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -715,30 +744,30 @@ function DashboardContent() {
 
       const fetchUrl = `${BACKEND_URL}/agents/${targetId}?user_id=${encodeURIComponent(userId || "")}`;
       console.log(`[Edit] Fetching from: ${fetchUrl}`);
-      
+
       const resp = await fetch(fetchUrl, {
         headers: createUserHeader(userId || ""),
       });
-      
+
       console.log(`[Edit] Response status: ${resp.status}`);
-      
+
       if (resp.ok) {
         const details = await resp.json();
         console.log("[Edit] Received details:", details);
-        
+
         // Update states with fetched details
         setLanguage(details.language || DEFAULT_LANGUAGE);
-        
+
         // Map backend fields to frontend state
         // Note: Backend might use different names, we handle common fallbacks
         const promptValue = details.system_prompt || details.admin_custom_prompt || DEFAULT_RULES_AND_TONE;
         setRulesAndTone(promptValue);
-        
+
         const greetingValue = details.greeting_message || details.first_message || details.greeting || DEFAULT_GREETING_MESSAGE;
         setGreetingMessage(greetingValue);
-        
+
         setGreetingMode(details.greeting_mode || DEFAULT_GREETING_MODE);
-        
+
         // Knowledge Bases
         if (Array.isArray(details.knowledge_base_ids)) {
           setSelectedKnowledgeBaseIds(details.knowledge_base_ids);
@@ -749,7 +778,7 @@ function DashboardContent() {
         // Voice & Model
         setSelectedVoiceId(details.voice_id || "");
         setSelectedLLMId(details.selected_llm || details.model || "");
-        
+
         // LLM settings
         setTemperature(details.temperature ?? 0.2);
         setThinkingBudget(!!details.thinking_budget);
@@ -811,12 +840,12 @@ function DashboardContent() {
     setIsCallingAgent(true);
     try {
       // For PATCH, the backend expects /agents/{db_uuid}?user_id={uuid}
-      const url = editingAgentId 
-        ? `${BACKEND_URL}/agents/${editingAgentId}?user_id=${encodeURIComponent(userId)}` 
+      const url = editingAgentId
+        ? `${BACKEND_URL}/agents/${editingAgentId}?user_id=${encodeURIComponent(userId)}`
         : `${BACKEND_URL}/agents`;
-        
+
       const method = editingAgentId ? "PATCH" : "POST";
-      
+
       const response = await fetch(url, {
         method: method,
         headers: {
@@ -1124,6 +1153,63 @@ function DashboardContent() {
   const canCreateAgent = getMissingRequiredFields().length === 0;
 
   const [view, setView] = useState<'dashboard' | 'config' | 'knowledge' | 'history' | 'logs'>('dashboard');
+
+  // Consolidated effect for handling mobile back button / view history
+  useEffect(() => {
+    // Push initial state
+    if (typeof window !== 'undefined' && window.history.state === null) {
+      window.history.replaceState({ view: 'dashboard' }, '', '');
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      // Priority 1: Close any open app-level modals
+      if (isConfigModalOpen) {
+        setIsConfigModalOpen(false);
+        setEditingAgentId(null);
+        return;
+      }
+      if (isVoiceModalOpen) {
+        setIsVoiceModalOpen(false);
+        stopPreview();
+        return;
+      }
+      if (isLLMModalOpen) {
+        setIsLLMModalOpen(false);
+        return;
+      }
+
+      // Priority 2: Navigate between sections (Dashboard, History, etc.)
+      if (event.state && event.state.view) {
+        setView(event.state.view);
+      } else if (event.state && event.state.modal) {
+        // Ignore modal pops here, handled by the component
+      } else {
+        setView('dashboard');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isConfigModalOpen, isVoiceModalOpen, isLLMModalOpen, stopPreview]);
+
+
+
+
+  const navigateToView = (newView: typeof view) => {
+    if (newView === view) return;
+    window.history.pushState({ view: newView }, '', '');
+    setView(newView);
+    setIsMobileMenuOpen(false);
+  };
+
+  // Push history state when opening modals so back button works to close them
+  useEffect(() => {
+    if (isConfigModalOpen || isVoiceModalOpen || isLLMModalOpen) {
+      window.history.pushState({ modal: 'config', view }, '', '');
+    }
+  }, [isConfigModalOpen, isVoiceModalOpen, isLLMModalOpen, view]);
+
+
   const [dashboardRefreshTrigger, setDashboardRefreshTrigger] = useState(0);
   const [showLogin, setShowLogin] = useState(true);
 
@@ -1135,6 +1221,7 @@ function DashboardContent() {
     const effectiveUserId = urlUserId || storedUserId || "";
     setShowLogin(!effectiveUserId);
   }, [searchParams]);
+
 
   const handleLogin = (userData: { userName: string; userId: string }) => {
     const u = (userData.userId || "").trim();
@@ -1260,20 +1347,20 @@ function DashboardContent() {
           </div>
 
           <nav className="sidebar-nav">
-            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setDashboardRefreshTrigger(prev => prev + 1); refreshAgentData(); setIsMobileMenuOpen(false); }}>Dashboard</button>
+            <button className={`nav-item ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { navigateToView('dashboard'); setDashboardRefreshTrigger(prev => prev + 1); refreshAgentData(); setIsMobileMenuOpen(false); }}>Dashboard</button>
             <button
               className={`nav-item ${view === 'config' ? 'active' : ''}`}
               onClick={() => {
-                setView('config');
+                navigateToView('config');
                 refreshAgentData();
                 setIsMobileMenuOpen(false);
               }}
             >
               Agent
             </button>
-            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => { setView('knowledge'); setIsMobileMenuOpen(false); }}>Knowledge Base</button>
-            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); setIsMobileMenuOpen(false); }}>History</button>
-            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => { setView('logs'); setIsMobileMenuOpen(false); }}>Logs</button>
+            <button className={`nav-item ${view === 'knowledge' ? 'active' : ''}`} onClick={() => { navigateToView('knowledge'); setIsMobileMenuOpen(false); }}>Knowledge Base</button>
+            <button className={`nav-item ${view === 'history' ? 'active' : ''}`} onClick={() => { navigateToView('history'); setIsMobileMenuOpen(false); }}>History</button>
+            <button className={`nav-item ${view === 'logs' ? 'active' : ''}`} onClick={() => { navigateToView('logs'); setIsMobileMenuOpen(false); }}>Logs</button>
 
           </nav>
 
@@ -1373,7 +1460,7 @@ function DashboardContent() {
         </aside>
 
         <section className="NanoSoft-main">
-          <header className="main-header">
+          <header className="main-header" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div className="agent-name"><h1>{view === 'dashboard' ? 'Overview' : view === 'config' ? 'Agent' : view.charAt(0).toUpperCase() + view.slice(1)}</h1></div>
             <div className="header-right" style={{ position: 'relative' }}>
               {view === 'config' && (
@@ -1401,21 +1488,21 @@ function DashboardContent() {
           </header>
 
           {view === 'config' ? (
-            <DashboardView 
-              showOnlyTable 
-              agents={dbAgents} 
-              isLoading={isDbAgentsLoading} 
-              deployedBaseUrl={DEPLOYED_URL} 
-              userId={userId} 
-              backendUrl={BACKEND_URL || ""} 
-              onDeleteAgent={handleDeleteAgent} 
+            <DashboardView
+              showOnlyTable
+              agents={dbAgents}
+              isLoading={isDbAgentsLoading}
+              deployedBaseUrl={DEPLOYED_URL}
+              userId={userId}
+              backendUrl={BACKEND_URL || ""}
+              onDeleteAgent={handleDeleteAgent}
               onEditAgent={onEditAgentTriggered}
               onAddAgent={() => {
                 setEditingAgentId(null);
                 setAgentName("");
                 setIsConfigModalOpen(true);
               }}
-              refreshTrigger={dashboardRefreshTrigger} 
+              refreshTrigger={dashboardRefreshTrigger}
             />
           ) : view === 'knowledge' ? (
             <KnowledgeBase userId={userId} backendUrl={BACKEND_URL || ""} />
@@ -1446,7 +1533,9 @@ function DashboardContent() {
         <div style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)', zIndex: 200 }}>
           <div className="panel" style={{ width: 720, borderRadius: 10, padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <h3 style={{ margin: 0 }}>LLM</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <h3 style={{ margin: 0 }}>LLM</h3>
+              </div>
               <button onClick={() => setIsLLMModalOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 20, fontWeight: 800, cursor: 'pointer', opacity: 0.8, color: 'var(--fg)' }}>✕</button>
             </div>
 
@@ -1569,9 +1658,11 @@ function DashboardContent() {
 
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-              <div>
-                <h4 style={{ margin: 0, fontSize: 16 }}>Select Voice</h4>
-                {playingPreviewId && (() => { const pv = voices.find(v => v.voice_id === playingPreviewId); return pv ? <div style={{ fontSize: 11, color: 'var(--muted-2)', marginTop: 2 }}>▶ Previewing: {pv.name}</div> : null; })()}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: 16 }}>Select Voice</h4>
+                  {playingPreviewId && (() => { const pv = voices.find(v => v.voice_id === playingPreviewId); return pv ? <div style={{ fontSize: 11, color: 'var(--muted-2)', marginTop: 2 }}>▶ Previewing: {pv.name}</div> : null; })()}
+                </div>
               </div>
               <button onClick={() => { setIsVoiceModalOpen(false); stopPreview(); }} style={{ border: 'none', background: 'transparent', fontSize: 20, fontWeight: 800, cursor: 'pointer', color: 'var(--fg)', lineHeight: 1 }}>✕</button>
             </div>
