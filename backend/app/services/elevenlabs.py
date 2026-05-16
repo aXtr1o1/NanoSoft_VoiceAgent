@@ -67,6 +67,10 @@ TOOLS = [
                     "type": "string",
                     "dynamic_variable": "user_id"
                 },
+                "sub_user_id": {
+                    "type": "string",
+                    "dynamic_variable": "sub_user_id"
+                },
                 "caller_name": {
                     "type": "string",
                     "description": "The exact name spoken by the caller."
@@ -110,6 +114,10 @@ TOOLS = [
                 "matched_nature": {
                     "type": "string",
                     "description": "EXACT ComplaintNatureName from NATURE OF COMPLAINTS in location_context that best matches caller description. Never pass null or empty."
+                },
+                "nature_code": {
+                    "type": "string",
+                    "description": "EXACT Nature Code from NATURE OF COMPLAINTS in location_context. Never pass null or empty."
                 },
                 "issue_type": {
                     "type": "string",
@@ -194,6 +202,29 @@ TOOLS = [
                 }
             },
             "required": ["reason"]
+        }
+    },
+    {
+        "name": "set_listing_state",
+        "description": "Call this tool before starting to list building options. It provides a natural pause.",
+        "url": f"{BACKEND_URL}/webhook/set-listing-state",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "is_listing": {
+                    "type": "boolean",
+                    "description": "Set to true when you are about to list buildings."
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
+                },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "user_id"
+                }
+            },
+            "required": ["is_listing"]
         }
     }
 ]
@@ -299,7 +330,7 @@ async def create_elevenlabs_agent(
     logger.info(f"Creating ElevenLabs agent | name={name} | voice_id={voice_id}")
 
     # ── Step 1: Merge prompts ─────────────────────────────────────────────────
-    merged_prompt = build_merged_prompt(admin_custom_prompt)
+    merged_prompt = build_merged_prompt(admin_custom_prompt, agent_name=name)
     logger.debug(f"Merged prompt length: {len(merged_prompt)} chars")
 
     # ── Step 1b: Load agent config ────────────────────────────────────────────
@@ -336,15 +367,20 @@ async def create_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant. {{{{history_greeting}}}}How can I help you today?",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
                         "user_id": "",
+                        "sub_user_id": "",
                         "conversation_id": "",
                         "location_context": "",
-                        "agent_name": ""
+                        "agent_name": "",
+                        "last_issue": "",
+                        "history_greeting": "",
+                        "caller_email": ""
                     }
                 }
             },
@@ -414,7 +450,7 @@ async def update_elevenlabs_agent(
     """Updates an existing ElevenLabs agent. Re-merges prompt and re-creates tools."""
     logger.info(f"Updating ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
 
-    merged_prompt = build_merged_prompt(admin_custom_prompt)
+    merged_prompt = build_merged_prompt(admin_custom_prompt, agent_name=name)
 
     from services.agent_config import get_agent_config
     agent_config = await get_agent_config()
@@ -441,13 +477,19 @@ async def update_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant. {{{{history_greeting}}}}How can I help you today?",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
                         "conversation_id": "",
-                        "agent_name": ""
+                        "user_id": "",
+                        "sub_user_id": "",
+                        "agent_name": "",
+                        "last_issue": "",
+                        "history_greeting": "",
+                        "caller_email": ""
                     }
                 }
             },

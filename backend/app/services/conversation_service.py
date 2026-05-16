@@ -15,10 +15,11 @@ async def save_conversation_to_db(
     db: Session,
     user_id: UUID,
     agent_id: UUID,
-    elevenlabs_conversation_id: str
+    elevenlabs_conversation_id: str,
+    sub_user_id: str = None
 ) -> Conversation:
 
-    logger.info(f"Saving conversation | user_id={user_id} | agent_id={agent_id} | elevenlabs_conversation_id={elevenlabs_conversation_id}")
+    logger.info(f"Saving conversation | user_id={user_id} | agent_id={agent_id} | elevenlabs_conversation_id={elevenlabs_conversation_id} | sub_user_id={sub_user_id}")
 
     # Fetch full conversation data from ElevenLabs.
     # If ElevenLabs is temporarily unavailable, save a minimal record instead of failing.
@@ -77,7 +78,8 @@ async def save_conversation_to_db(
         ended_at=ended_at,
         status=data.get("status", "completed"),
         transcript=transcript,
-        summary=summary
+        summary=summary,
+        sub_user_id=sub_user_id
     )
     db.add(conversation)
     db.flush()

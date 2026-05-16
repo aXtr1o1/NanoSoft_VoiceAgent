@@ -12,6 +12,21 @@ import models
 from routers import users, agents, conversations, voices, webhook, agent_themes
 from logger import get_logger
 from routers import knowledge_base
+import logging
+
+
+# ─── Silencing Polling Logs ──────────────────────────────────────────────────
+class PollingLogFilter(logging.Filter):
+    """Filter out frequent polling logs to keep the terminal clean."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        # Silence end-signal polling and health checks if they are too noisy
+        if "/webhook/end-signal" in msg:
+            return False
+        return True
+
+# Apply the filter to the uvicorn access logger
+logging.getLogger("uvicorn.access").addFilter(PollingLogFilter())
 
 
 logger = get_logger("main")
@@ -20,17 +35,35 @@ from sqlalchemy import text
 
 # ─── Migrate DB Schema ────────────────────────────────────────────────────────
 logger.info("Running schema migrations (if any)...")
-with engine.begin() as conn:
-    try:
-        conn.execute(text("ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS kb_metadata JSONB"))
-        logger.info("knowledge_bases.kb_metadata column ensured.")
-    except Exception:
-        pass
+try:
+    with engine.connect() as conn:
+        logger.info("Connection established for migrations.")
+        
+        try:
+            logger.info("Ensuring knowledge_bases.kb_metadata exists...")
+            conn.execute(text("ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS kb_metadata JSONB"))
+            conn.commit()
+            logger.info("knowledge_bases.kb_metadata column ensured.")
+        except Exception as e:
+            logger.warning(f"Error adding kb_metadata: {e}")
+
+        try:
+            logger.info("Ensuring conversations.sub_user_id exists...")
+            conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS sub_user_id VARCHAR"))
+            conn.commit()
+            logger.info("conversations.sub_user_id column ensured.")
+        except Exception as e:
+            logger.warning(f"Error adding sub_user_id: {e}")
+except Exception as e:
+    logger.error(f"Failed to connect for migrations: {e}")
 
 # ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
-Base.metadata.create_all(bind=engine)
-logger.info("Database tables ready")
+try:
+    Base.metadata.create_all(bind=engine)
+    logger.info("Database tables ready")
+except Exception as e:
+    logger.error(f"Error creating tables: {e}")
 
 # ─── FastAPI App ───────────────────────────────────────────────────────────────
 app = FastAPI(

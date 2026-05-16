@@ -13,6 +13,7 @@ class Conversation(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
     agent_id = Column(UUID(as_uuid=True), ForeignKey("agents.id"), nullable=False)
     elevenlabs_conversation_id = Column(String, nullable=False, unique=True)
+    sub_user_id = Column(String, nullable=True, index=True)
 
     duration_seconds = Column(Integer, default=0)
     started_at = Column(DateTime, nullable=True)

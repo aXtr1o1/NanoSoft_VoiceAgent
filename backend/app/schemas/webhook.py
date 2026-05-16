@@ -17,6 +17,7 @@ from typing import Optional, List
 class CreateTicketRequest(BaseModel):
     # User identity — auto-filled from dynamic variable {{user_id}}
     user_id: Optional[str] = None
+    sub_user_id: Optional[str] = None
 
     # Caller details — collected directly from caller during voice call
     caller_name: Optional[str] = None
@@ -36,6 +37,7 @@ class CreateTicketRequest(BaseModel):
     # Issue details — RAG matched from requestDetails
     nature_of_complaint: Optional[str] = None    # Caller's free text description
     matched_nature: Optional[str] = None         # EXACT FM ComplaintNatureName from RAG
+    nature_code: Optional[str] = None            # EXACT FM ComplaintNatureCode from RAG
     issue_type: Optional[str] = None              # DivisionName from RAG match
     complaint_type: Optional[str] = None          # CCMComplaintTypeName from RAG match
     division: Optional[str] = None                # DivisionCode from RAG match
@@ -119,3 +121,14 @@ class NatureOfComplaintItem(BaseModel):
 class RequestDetailsResponse(BaseModel):
     complaint_types: List[ComplaintTypeItem]
     natures_of_complaint: List[NatureOfComplaintItem]
+
+# ─── set_listing_state ────────────────────────────────────────────────────────
+
+class SetListingStateRequest(BaseModel):
+    is_listing: bool
+    conversation_id: Optional[str] = None
+    user_id: Optional[str] = None
+
+class SetListingStateResponse(BaseModel):
+    success: bool
+    message: str

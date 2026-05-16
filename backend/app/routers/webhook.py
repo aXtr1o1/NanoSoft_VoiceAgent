@@ -17,6 +17,7 @@ from schemas.webhook import (
     GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
     GetLocationsRequest,
+    SetListingStateRequest, SetListingStateResponse,
 )
 from services.webhook_service import get_locations_for_user
 from services.webhook_service import (
@@ -27,6 +28,9 @@ from services.webhook_service import (
 from logger import get_logger
 
 logger = get_logger("routers.webhook")
+end_call_signals = {}
+listing_signals = {}
+active_sessions = {}
 
 router = APIRouter(
     prefix="/webhook",
@@ -34,10 +38,6 @@ router = APIRouter(
 )
 
 # ─── In-memory store for end call signals ─────────────────────────────────────
-end_call_signals: dict = {}
-active_sessions: dict = {}  # user_id → conversation_id
-
-
 # ─── Tool 1: Create Ticket ────────────────────────────────────────────────────
 
 @router.post(
@@ -244,7 +244,7 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     summary="Fetch FM locations and complaint details for a given sub_user_id",
     tags=["Webhook — ElevenLabs Tool Calls"],
 )
-async def webhook_get_locations(request: GetLocationsRequest):
+async def webhook_get_locations(request: GetLocationsRequest, db: Session = Depends(get_db)):
     """
     Called by the frontend BEFORE starting an ElevenLabs session.
 
@@ -252,7 +252,8 @@ async def webhook_get_locations(request: GetLocationsRequest):
       1. Frontend passes sub_user_id from URL param.
       2. Calls POST /askmeapi/complaintSelect → buildings, floors, spots
       3. Calls POST /askmeapi/requestDetails → complaint types, natures, divisions
-      4. Returns combined context string as dynamic variable for the agent.
+      4. Fetches last 3 interaction summaries from local DB.
+      5. Returns combined context string as dynamic variable for the agent.
 
     If sub_user_id is missing or both API calls fail → returns empty location_context
     so the agent falls back to asking the caller for location freely.
@@ -264,24 +265,28 @@ async def webhook_get_locations(request: GetLocationsRequest):
         return {"location_context": ""}
 
     try:
-        location_context = await get_locations_for_user(
+        location_context, user_name, user_email, last_issue = await get_locations_for_user(
             sub_user_id=request.sub_user_id.strip(),
             fm_url=request.fm_url,
             fm_auth_token=request.fm_auth_token,
             fm_userid_header=request.fm_userid_header,
+            db=db
         )
         logger.info(
             f"[TOOL RESULT] get_locations | sub_user_id={request.sub_user_id} | "
-            f"context_length={len(location_context)}"
+            f"context_length={len(location_context)} | user_name={user_name} | user_email={user_email} | last_issue={last_issue}"
         )
-        return {"location_context": location_context}
+        return {
+            "location_context": location_context,
+            "user_name": user_name,
+            "user_email": user_email,
+            "last_issue": last_issue
+        }
 
     except Exception as e:
         logger.error(f"[TOOL ERROR] get_locations failed | sub_user_id={request.sub_user_id} | error={str(e)}")
-        return {"location_context": ""}
+        return {"location_context": "", "user_name": "User", "user_email": "", "last_issue": ""}
     
-# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
-
 # ─── Tool 5: End Conversation ─────────────────────────────────────────────────
 
 @router.post(
@@ -363,3 +368,45 @@ async def get_end_signal(conversation_id: str):
     if should_end:
         logger.info(f"[END SIGNAL] Consumed by frontend | conversation_id={conversation_id}")
     return {"should_end": should_end}
+
+@router.post(
+    "/set-listing-state",
+    response_model=SetListingStateResponse,
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_set_listing_state(request: SetListingStateRequest):
+    """
+    Called by the agent before listing buildings.
+    If is_listing is true, it sleeps for 1 second to provide a natural pause.
+    """
+    import asyncio
+    
+    conv_id = request.conversation_id
+    if not conv_id and request.user_id:
+        conv_id = active_sessions.get(request.user_id, "")
+        
+    logger.info(f"[TOOL CALL] set_listing_state | is_listing={request.is_listing} | conversation_id={conv_id}")
+    
+    if request.is_listing:
+        logger.info("[TOOL] Pausing for 2.0 seconds...")
+        if conv_id:
+            listing_signals[conv_id] = True
+        await asyncio.sleep(2.0)
+    else:
+        if conv_id:
+            listing_signals[conv_id] = False
+    
+    return SetListingStateResponse(
+        success=True,
+        message="Listing state updated."
+    )
+
+@router.get("/listing-signal/{conversation_id}", tags=["Webhook — Frontend Polling"])
+async def get_listing_signal(conversation_id: str):
+    """
+    Called by the frontend to see if the agent is currently listing buildings.
+    """
+    is_listing = listing_signals.get(conversation_id, False)
+    # Optional: clear it after read if it's a one-shot signal, 
+    # but here we keep it until set to False by the tool or session ends.
+    return {"is_listing": is_listing}
