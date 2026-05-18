@@ -416,8 +416,12 @@ async def get_locations_for_user(
             
             if past_convs:
                 history_context = _build_history_context(past_convs)
-                # Extract the most recent issue summary
-                last_issue = past_convs[0].summary or ""
+                # Try to get the nature of complaint from the last ticket
+                last_ticket = db.query(Ticket).filter(Ticket.conversation_id == past_convs[0].id).first()
+                if last_ticket and last_ticket.nature_of_complaint:
+                    last_issue = last_ticket.nature_of_complaint.lower()
+                else:
+                    last_issue = "a previous request"
                 logger.info(f"[GET LOCATIONS] DB History OK | count={len(past_convs)} | last_issue={last_issue}")
         except Exception as e:
             logger.error(f"[GET LOCATIONS] DB History failed | error={str(e)}")

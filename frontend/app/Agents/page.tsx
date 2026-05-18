@@ -791,9 +791,7 @@ function HomeContent() {
         }
       }
 
-      const historyGreeting = lastIssue 
-        ? `I see we last spoke about ${lastIssue.split('.')[0].substring(0, 80)} — are you calling regarding this or something new? ` 
-        : "";
+
 
       const conversation = await Conversation.startSession({
         agentId,
@@ -805,8 +803,7 @@ function HomeContent() {
           client_id: userId || "",
           client_name: userName,
           caller_email: userEmail,
-          last_issue: lastIssue,
-          history_greeting: historyGreeting,
+
           conversation_id: "",
           location_context: locationContext,
           agent_name: agentInfo?.name || "Nano AI",
