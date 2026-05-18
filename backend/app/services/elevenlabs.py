@@ -367,7 +367,7 @@ async def create_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant. {{{{history_greeting}}}}How can I help you today?",
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant.",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
@@ -477,7 +477,7 @@ async def update_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
-                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant. {{{{history_greeting}}}}How can I help you today?",
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant.",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
