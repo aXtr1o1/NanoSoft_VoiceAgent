@@ -39,23 +39,24 @@ def load_fixed_base_prompt() -> str:
         )
 
 
-def build_merged_prompt(admin_custom_prompt: str) -> str:
+def build_merged_prompt(admin_custom_prompt: str, agent_name: str = "Nano AI") -> str:
     """
     Merges the fixed base prompt with the admin's custom prompt.
 
     Args:
         admin_custom_prompt: The custom section written by the admin.
                              Contains company name, buildings, tone etc.
+        agent_name: The name of the agent to inject into the prompt.
 
     Returns:
         The full merged system prompt to send to ElevenLabs.
 
     How it works:
-        The fixed base prompt has a placeholder: [ADMIN_CUSTOM_PROMPT_PLACEHOLDER]
-        We replace that placeholder with the admin's custom content.
-        Result = Fixed Base + Admin Custom = Final Agent Prompt
+        1. Load the fixed base prompt.
+        2. Replace [ADMIN_CUSTOM_PROMPT_PLACEHOLDER] with the admin's custom content.
+        3. Replace {{agent_name}} with the actual agent name.
     """
-    logger.info("Building merged system prompt")
+    logger.info(f"Building merged system prompt for agent: {agent_name}")
 
     # Load the fixed base
     fixed_prompt = load_fixed_base_prompt()
@@ -70,6 +71,9 @@ def build_merged_prompt(admin_custom_prompt: str) -> str:
     else:
         # Replace placeholder with admin content
         merged = fixed_prompt.replace(ADMIN_PLACEHOLDER, admin_custom_prompt)
+
+    # Inject agent name
+    merged = merged.replace("{{agent_name}}", agent_name)
 
     logger.info(
         f"Merged prompt built successfully | "

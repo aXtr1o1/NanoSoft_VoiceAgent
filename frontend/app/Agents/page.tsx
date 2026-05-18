@@ -695,7 +695,12 @@ function HomeContent() {
       const saveRes = await fetch(`${BACKEND_URL}/conversations/save`, {
         method: "POST",
         headers: buildClientHeaders(),
-        body: JSON.stringify({ user_id: userId, agent_id: currentAgentId, elevenlabs_conversation_id: convId }),
+        body: JSON.stringify({
+          user_id: userId,
+          agent_id: currentAgentId,
+          elevenlabs_conversation_id: convId,
+          sub_user_id: subUserId
+        }),
       });
       if (!saveRes.ok) {
         const errorText = await saveRes.text();
@@ -727,6 +732,9 @@ function HomeContent() {
       // ✅ FIX: Removed connectionType: "webrtc" — caused RTC path not found error
       // Fetch location context if sub_user_id is present
       let locationContext = "";
+      let userName = "User";
+      let userEmail = "";
+      let lastIssue = "";
 
       // ── Ensure FM creds are available (handles direct URL access without login) ──
       // Always fetch fresh FM creds from DB — never rely on sessionStorage timing
@@ -773,6 +781,9 @@ function HomeContent() {
           if (locRes.ok) {
             const locData = await locRes.json();
             locationContext = locData.location_context || "";
+            userName = locData.user_name || "User";
+            userEmail = locData.user_email || "";
+            lastIssue = locData.last_issue || "";
           }
         } catch (e) {
           console.warn("Failed to fetch location context:", e);
@@ -780,14 +791,22 @@ function HomeContent() {
         }
       }
 
+      const historyGreeting = lastIssue 
+        ? `I see we last spoke about ${lastIssue.split('.')[0].substring(0, 80)} — are you calling regarding this or something new? ` 
+        : "";
+
       const conversation = await Conversation.startSession({
         agentId,
         connectionType: "websocket",
         userId: userId,
         dynamicVariables: {
           user_id: userId || "",
+          sub_user_id: subUserId || "",
           client_id: userId || "",
-          client_name: "User",
+          client_name: userName,
+          caller_email: userEmail,
+          last_issue: lastIssue,
+          history_greeting: historyGreeting,
           conversation_id: "",
           location_context: locationContext,
           agent_name: agentInfo?.name || "Nano AI",

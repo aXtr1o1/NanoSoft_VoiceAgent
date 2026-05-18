@@ -163,7 +163,7 @@ async def create_ticket(
         "Division":             request.issue_type or "",
         "Discipline":           None,
 
-        "UserID":               str(user.user_id_header or ""),
+        "UserID":               str(request.sub_user_id or user.user_id_header or "101"),
         "Status":               "Open",
         "ContractStatus":       None,
 
@@ -311,18 +311,19 @@ async def get_locations_for_user(
     fm_url: str,
     fm_auth_token: str,
     fm_userid_header: str,
-) -> str:
+    db: Session = None,
+) -> tuple[str, str, str, str]:
     """
     Calls BOTH FM APIs:
       1. POST /askmeapi/complaintSelect  → buildings, floors, spots
       2. POST /askmeapi/requestDetails   → complaint types, natures, divisions, priorities
 
-    Combines both into a structured location + complaint context string
-    for the voice agent dynamic variable.
+    Also fetches last 3 interaction summaries from local DB for the given sub_user_id.
 
-    Returns empty string "" if both calls fail.
+    Combines all into a structured context string for the voice agent.
+    Returns empty string "" if both FM calls fail.
     """
-    logger.info(f"[GET LOCATIONS] Fetching locations + request details | sub_user_id={sub_user_id}")
+    logger.info(f"[GET LOCATIONS] Fetching locations + request details + history | sub_user_id={sub_user_id}")
 
     headers = {
         "x-auth":        fm_auth_token,
@@ -333,8 +334,10 @@ async def get_locations_for_user(
     request_body = {"UserID": str(sub_user_id)}
 
     location_context = ""
+    user_name = "User"
+    user_email = ""
+    last_issue = ""
     request_details_context = ""
-    user_details_context = ""
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
 
@@ -349,7 +352,9 @@ async def get_locations_for_user(
                 data0 = response0.json()
                 user_data = data0.get("data", {})
                 u_name  = user_data.get("Username", "").strip()
-                u_email = user_data.get("Email", "").strip()
+                u_email = user_data.get("EmailID", "").strip() or user_data.get("Email", "").strip()
+                user_name = u_name or "User"
+                user_email = u_email or ""
                 if u_name or u_email:
                     user_details_context = _build_user_details_context(u_name, u_email)
                     logger.info(f"[GET LOCATIONS] getUserDetails OK | name={u_name} | email={u_email}")
@@ -400,8 +405,27 @@ async def get_locations_for_user(
         except Exception as e:
             logger.error(f"[GET LOCATIONS] requestDetails failed | error={str(e)}")
 
+    # ── Call 3: Fetch Past Interactions from local DB ─────────────────────────
+    history_context = ""
+    if db and sub_user_id:
+        try:
+            # Fetch last 3 conversations for this sub_user_id
+            past_convs = db.query(Conversation).filter(
+                Conversation.sub_user_id == str(sub_user_id)
+            ).order_by(Conversation.created_at.desc()).limit(3).all()
+            
+            if past_convs:
+                history_context = _build_history_context(past_convs)
+                # Extract the most recent issue summary
+                last_issue = past_convs[0].summary or ""
+                logger.info(f"[GET LOCATIONS] DB History OK | count={len(past_convs)} | last_issue={last_issue}")
+        except Exception as e:
+            logger.error(f"[GET LOCATIONS] DB History failed | error={str(e)}")
+
     # ── Combine all contexts ──────────────────────────────────────────────────
     parts = []
+    if history_context:
+        parts.append(history_context)
     if user_details_context:
         parts.append(user_details_context)
     if location_context:
@@ -410,11 +434,11 @@ async def get_locations_for_user(
         parts.append(request_details_context)
 
     if not parts:
-        return ""
+        return "", user_name
 
     combined = "\n\n".join(parts)
-    logger.info(f"[GET LOCATIONS] Combined context built | length={len(combined)}")
-    return combined
+    logger.info(f"[GET LOCATIONS] Combined context built | length={len(combined)} | user_name={user_name} | user_email={user_email} | last_issue={last_issue}")
+    return combined, user_name, user_email, last_issue
 
 
 # ─── Helper: Build location context from complaintSelect ─────────────────────
@@ -425,6 +449,7 @@ def _build_location_context(records: list) -> str:
     Building list. Floor/Spot shown if available, skipped gracefully if null.
     """
     buildings: dict = {}
+    unique_count = 0
 
     for rec in records:
         b_name = (rec.get("BuildingName") or "").strip()
@@ -450,24 +475,26 @@ def _build_location_context(records: list) -> str:
     if not buildings:
         return ""
 
+    unique_count = len(buildings)
     lines = []
     lines.append("=" * 50)
-    lines.append("AVAILABLE LOCATIONS")
+    lines.append(f"AVAILABLE LOCATIONS ({unique_count} UNIQUE BUILDINGS)")
     lines.append("=" * 50)
+    lines.append(f"Total Buildings Found: {unique_count}")
     lines.append("")
 
     for b_idx, (building, data) in enumerate(buildings.items(), 1):
         locality = data.get("_locality", "")
         floors   = data.get("_floors", {})
-        lines.append(f"  {building}")
+        lines.append(f"  Option {b_idx}: {building}")
         lines.append(f"    Locality   : {locality if locality else '-'}")
         if floors:
             for floor, spots in floors.items():
                 lines.append(f"    Floor      : {floor}")
-                for spot in spots:
-                    lines.append(f"      Spot     : {spot}")
+                for s_idx, spot in enumerate(spots, 1):
+                    lines.append(f"      Option {s_idx}: {spot}")
         else:
-            pass  # No floor or spot — omit completely from context
+            lines.append("    [NO SPOTS AVAILABLE FOR THIS BUILDING]")
         lines.append("")
 
     return "\n".join(lines).strip()
@@ -499,6 +526,7 @@ def _build_request_details_context(output: dict) -> str:
         lines.append("")
         for idx, n in enumerate(natures, 1):
             nature_name   = (n.get("ComplaintNatureName")    or "").strip()
+            nature_code   = (n.get("ComplaintNatureCode")    or "").strip()
             division_name = (n.get("DivisionName")           or "").strip()
             division_code = (n.get("DivisionCode")           or "").strip()
             priority_name = (n.get("PriorityName")           or "Not Set").strip()
@@ -506,6 +534,7 @@ def _build_request_details_context(output: dict) -> str:
 
             if nature_name:
                 lines.append(f"  [{idx}] {nature_name}")
+                lines.append(f"       Nature Code     : {nature_code}")
                 lines.append(f"       Issue Type      : {division_name}")
                 lines.append(f"       Division        : {division_code}")
                 lines.append(f"       Priority        : {priority_name}")
@@ -537,4 +566,24 @@ def _build_user_details_context(name: str, email: str) -> str:
     lines.append(f"  Name   : {name  if name  else '-'}")
     lines.append(f"  Email  : {email if email else '-'}")
     lines.append("")
+    return "\n".join(lines).strip()
+
+def _build_history_context(conversations: list) -> str:
+    """Builds a context string showing the last 3 interaction summaries."""
+    if not conversations:
+        return ""
+    
+    lines = []
+    lines.append("=" * 50)
+    lines.append("PAST INTERACTIONS (LAST 3)")
+    lines.append("=" * 50)
+    lines.append("")
+    
+    for idx, conv in enumerate(conversations, 1):
+        date_str = conv.created_at.strftime("%d %B %Y") if conv.created_at else "Unknown Date"
+        summary = (conv.summary or "No summary available.").strip()
+        lines.append(f"  {idx}. Date: {date_str}")
+        lines.append(f"     Summary: {summary}")
+        lines.append("")
+        
     return "\n".join(lines).strip()
