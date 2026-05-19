@@ -76,7 +76,7 @@ CRITICAL DATA RULES (FM SUCCESS):
 - To create a ticket, you MUST find the single best match for the user's issue under the "NATURE OF COMPLAINTS" section in the dynamic context.
 - Once you pick the closest matching Nature (e.g., "Need to Clean the Apartment"), you MUST extract ALL related fields from that EXACT SAME entry block.
 - You MUST pass the exact 'ComplaintNatureName' (matched_nature), 'Nature Code' (nature_code), 'Issue Type' (issue_type), 'Division' (division), 'Priority' (priority), and 'Complaint Type' (complaint_type) to the create_ticket tool.
-- NEVER hallucinate these values. You MUST pass all fields exactly as they appear in that specific matched block.
+- NEVER hallucinate or "correct" these values. Even if a mapping seems weird (e.g., "Plumbing" listed under "Low Voltage"), you MUST pass the data EXACTLY as it appears in the block. NEVER mix fields from different blocks.
 
 ================================================================
 ABSOLUTE PROHIBITIONS
