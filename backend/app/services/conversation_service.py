@@ -23,7 +23,7 @@ async def save_conversation_to_db(
 
     # Fetch full conversation data from ElevenLabs.
     # If ElevenLabs is temporarily unavailable, save a minimal record instead of failing.
-    MAX_ATTEMPTS = 10
+    MAX_ATTEMPTS = 15
     POLL_INTERVAL = 3
 
     data = {}

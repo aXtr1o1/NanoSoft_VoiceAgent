@@ -121,19 +121,19 @@ TOOLS = [
                 },
                 "issue_type": {
                     "type": "string",
-                    "description": "EXACT DivisionName from RAG match in location_context e.g. Plumbing System."
+                    "description": "EXACT DivisionName from RAG match in location_context."
                 },
                 "complaint_type": {
                     "type": "string",
-                    "description": "EXACT CCMComplaintTypeName from RAG match e.g. Corrective Maintenance."
+                    "description": "EXACT CCMComplaintTypeName from RAG match."
                 },
                 "division": {
                     "type": "string",
-                    "description": "EXACT DivisionCode from RAG match e.g. PLM."
+                    "description": "EXACT DivisionCode from RAG match."
                 },
                 "priority": {
                     "type": "string",
-                    "description": "EXACT PriorityName from RAG match e.g. P2 High."
+                    "description": "EXACT PriorityName from RAG match."
                 }
             },
             "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
@@ -148,7 +148,7 @@ TOOLS = [
             "properties": {
                 "ticket_id": {
                     "type": "string",
-                    "description": "The complaint number provided by the caller e.g. AQM-191539-B3D9."
+                    "description": "The exact complaint number provided by the caller."
                 }
             },
             "required": ["ticket_id"]
