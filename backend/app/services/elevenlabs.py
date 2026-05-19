@@ -156,7 +156,7 @@ TOOLS = [
     },
     {
         "name": "Query",
-        "description": "Use for knowledge questions about assets, PPM, BDM, work orders etc.",
+        "description": "Use for knowledge questions about assets, PPM, BDM, Facility Audit (FA), Schedule Based (SB), work orders etc.",
         "url": f"{BACKEND_URL}/webhook/chat",
         "schema": {
             "type": "object",
@@ -164,21 +164,9 @@ TOOLS = [
                 "query": {
                     "type": "string",
                     "description": "The caller's exact question."
-                },
-                "user_name": {
-                    "type": "string",
-                    "dynamic_variable": "client_name"
-                },
-                "user_id": {
-                    "type": "string",
-                    "dynamic_variable": "client_id"
-                },
-                "session_id": {
-                    "type": "string",
-                    "dynamic_variable": "conversation_id"
                 }
             },
-            "required": ["query", "user_name", "user_id", "session_id"]
+            "required": ["query"]
         }
     },
     {
