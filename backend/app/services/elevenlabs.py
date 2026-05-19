@@ -164,6 +164,22 @@ TOOLS = [
                 "query": {
                     "type": "string",
                     "description": "The caller's exact question."
+                },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "user_id"
+                },
+                "sub_user_id": {
+                    "type": "string",
+                    "dynamic_variable": "sub_user_id"
+                },
+                "user_name": {
+                    "type": "string",
+                    "dynamic_variable": "client_name"
+                },
+                "session_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
                 }
             },
             "required": ["query"]
