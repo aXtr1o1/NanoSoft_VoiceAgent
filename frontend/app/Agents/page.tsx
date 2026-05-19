@@ -33,6 +33,15 @@ interface BackendAgent {
 interface ConversationSession {
   endSession: () => Promise<void>;
 }
+// -----------------------------------------------------------------------------
+// UI Changes done by mega for: Live Call Transcription (Agent Page)
+// Captures and renders WebSocket messages from ElevenLabs SDK in real-time.
+// -----------------------------------------------------------------------------
+type TranscriptMessage = {
+  id: string;
+  source: "agent" | "user";
+  text: string;
+};
 interface SaveLogResult {
   success?: boolean;
   message?: string;
@@ -451,8 +460,9 @@ function HomeContent() {
   // We hydrate from localStorage inside an effect after hydration.
   const [uiTheme, setUiTheme] = useState<any>(undefined);
   const [status, setStatus] = useState<CallStatus>("idle");
-  const [statusText, setStatusText] = useState("STANDBY");
+  const [statusText, setStatusText] = useState("IDLE");
   const [duration, setDuration] = useState(0);
+  const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [userAudioLevel, setUserAudioLevel] = useState(0);
   const [agentAudioLevel, setAgentAudioLevel] = useState(0);
@@ -723,6 +733,7 @@ function HomeContent() {
       setStatus("connecting");
       setStatusText("ESTABLISHING LINK");
       setDuration(0);
+      setTranscript([]);
 
       const { Conversation } = await import("@11labs/client");
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -853,10 +864,15 @@ function HomeContent() {
           if (mode === "speaking") {
             setStatus("agent_speaking");
             setStatusText("AGENT TRANSMITTING");
-            // In many setups the agent <audio> is created lazily when playback starts.
             observeForAgentAudio();
           }
           else if (mode === "listening") { setStatus("user_speaking"); setStatusText("LISTENING..."); }
+        },
+        onMessage: (msg: any) => {
+          if (msg && msg.message && typeof msg.message === "string") {
+            const source = msg.source === "ai" ? "agent" : "user";
+            setTranscript(prev => [...prev, { id: Date.now().toString() + Math.random(), source, text: msg.message }]);
+          }
         },
       });
 
@@ -1097,7 +1113,7 @@ function HomeContent() {
         .end-btn:hover { background: rgba(255,255,255,0.09); }
 
         /* Centre */
-                      .center {
+          .center {
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -1107,6 +1123,71 @@ function HomeContent() {
                 min-height: 0;
                 overflow: hidden;
               }
+              
+        /* Transcript UI */
+        /* Transcript UI - Moved to the right side */
+        .transcript-container {
+          position: absolute;
+          right: 32px;
+          top: 90px;
+          bottom: 90px;
+          width: 340px;
+          overflow-y: auto;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding: 16px 12px;
+          background: rgba(0, 0, 0, 0.15);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 16px;
+          backdrop-filter: blur(12px);
+          -webkit-mask-image: linear-gradient(to bottom, transparent, black 5%, black 95%, transparent);
+          mask-image: linear-gradient(to bottom, transparent, black 5%, black 95%, transparent);
+          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+          z-index: 50;
+        }
+        
+        /* Mobile Layout for Transcript */
+        @media (max-width: 1024px) {
+          .transcript-container {
+            right: 16px;
+            left: 16px;
+            bottom: 85px;
+            width: auto;
+            top: auto;
+            height: 180px;
+          }
+        }
+        .transcript-msg {
+          font-family: system-ui, sans-serif;
+          font-size: 11px;
+          line-height: 1.4;
+          letter-spacing: 0.05em;
+          padding: 6px 10px;
+          border-radius: 8px;
+          max-width: 85%;
+          text-transform: none;
+        }
+        .transcript-msg.user {
+          align-self: flex-end;
+          background: rgba(200, 169, 110, 0.1);
+          color: rgba(255, 255, 255, 0.9);
+          border: 1px solid rgba(200, 169, 110, 0.2);
+        }
+        .transcript-msg.agent {
+          align-self: flex-start;
+          background: rgba(255, 255, 255, 0.03);
+          color: rgba(255, 255, 255, 0.7);
+          border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .transcript-speaker {
+          font-weight: 700;
+          font-size: 9px;
+          opacity: 0.6;
+          display: block;
+          margin-bottom: 2px;
+          text-transform: uppercase;
+        }
                 .agent-name {
           font-size: clamp(1.4rem, 6vw, 3.5rem);
           font-weight: 800;
@@ -1390,7 +1471,38 @@ function HomeContent() {
                 agentPaletteRgb={agentPaletteRgb}
                 userPaletteRgb={userPaletteRgb}
               />
+
             </div>
+
+            {/* ── Live Transcript (Right Side Panel) ── */}
+            <AnimatePresence>
+              {isActive && (
+                <motion.div 
+                  className="transcript-container"
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 20 }}
+                  transition={{ duration: 0.4 }}
+                  ref={(el) => {
+                    if (el) {
+                      el.scrollTop = el.scrollHeight;
+                    }
+                  }}
+                >
+                  {transcript.map((msg) => (
+                    <div key={msg.id} className={`transcript-msg ${msg.source}`}>
+                      <span className="transcript-speaker">{msg.source === "agent" ? "Agent" : "You"}</span>
+                      <span>{msg.text}</span>
+                    </div>
+                  ))}
+                  {transcript.length === 0 && (
+                    <div style={{ textAlign: "center", color: "rgba(255,255,255,0.3)", margin: "auto", fontSize: "10px", textTransform: "uppercase" }}>
+                      Call Transcript
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* ── Bottom bar (replaces fixed footer) ── */}
             <div className="bottombar">
