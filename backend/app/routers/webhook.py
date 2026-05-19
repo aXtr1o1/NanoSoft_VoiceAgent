@@ -175,8 +175,10 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     logger.debug(f"FULL INCOMING BODY: {body.dict()}")
 
     headers = http_request.headers
+    logger.info(f"[IDENTITY] Incoming headers: { {k: v for k, v in headers.items()} }")
+    logger.info(f"[IDENTITY] Incoming body fields: user_id={body.user_id} | userId={body.userId} | user_name={body.user_name} | userName={body.userName}")
     search_id = headers.get("user_id") or body.user_id or body.userId
-    logger.debug(f"DEBUG: Search key for database: {search_id}")
+    logger.info(f"[IDENTITY] Resolved search_id='{search_id}' | source={'header' if headers.get('user_id') else 'body' if (body.user_id or body.userId) else 'NONE — will fallback'}")
 
     resolved_user_id = None
     resolved_name = None
@@ -205,10 +207,11 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
         resolved_name = body.user_name or body.userName or body.username
 
     if not found_in_db:
-        if str(resolved_user_id) == "1" or (resolved_name and resolved_name.lower() == "guest"):
-            logger.debug("Cleaning unknown legacy identity for 8001 compatibility.")
-            resolved_user_id = None
-            resolved_name = "Guest"
+        if not resolved_user_id or str(resolved_user_id) == "1" or str(resolved_user_id).lower() == "none":
+            logger.debug("Enforcing guest user_id='1' for 8001 compatibility.")
+            resolved_user_id = "1"
+        if not resolved_name or resolved_name.lower() == "guest" or resolved_name.lower() == "none":
+            resolved_name = "poc"
 
     normalized_request = ChatToolRequest(
         query=body.query or body.message,
