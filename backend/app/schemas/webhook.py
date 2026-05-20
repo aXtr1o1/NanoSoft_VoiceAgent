@@ -20,23 +20,22 @@ class CreateTicketRequest(BaseModel):
     sub_user_id: Optional[str] = None
 
     # Caller details — collected directly from caller during voice call
-    caller_name: Optional[str] = None
-    caller_phone: Optional[str] = None
+    caller_name: str
+    caller_phone: str
     caller_email: Optional[str] = None
     preferred_date: Optional[str] = None
     # Conversation link
     conversation_id: Optional[str] = None
 
     # Location — choice-based from complaintSelect
-    # Location — choice-based from complaintSelect
-    building: str = ""
-    locality: str = ""
-    floor: str = ""
-    spot: str = ""
+    building: str
+    locality: str
+    floor: Optional[str] = ""
+    spot: Optional[str] = ""
 
     # Issue details — RAG matched from requestDetails
-    nature_of_complaint: Optional[str] = None    # Caller's free text description
-    matched_nature: Optional[str] = None         # EXACT FM ComplaintNatureName from RAG
+    nature_of_complaint: str                     # Caller's free text description
+    matched_nature: str                          # EXACT FM ComplaintNatureName from RAG
     nature_code: Optional[str] = None            # EXACT FM ComplaintNatureCode from RAG
     issue_type: Optional[str] = None              # DivisionName from RAG match
     complaint_type: Optional[str] = None          # CCMComplaintTypeName from RAG match
