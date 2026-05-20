@@ -71,24 +71,32 @@ async def webhook_create_ticket(
         missing.append("matched_nature")
 
     if missing:
-        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — forcing model to re-collect")
+        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — guiding agent to collect missing info")
+        
+        # Build guiding instructions based on what is missing
+        guidance = []
+        if "nature_of_complaint" in missing or "matched_nature" in missing:
+            guidance.append("Ask the caller to describe the issue they are facing (Step 1).")
+        elif "building" in missing or "locality" in missing:
+            guidance.append("Ask the caller for the building name they are calling from (Step 2).")
+        else:
+            if "caller_name" in missing:
+                guidance.append("Confirm the caller's name by saying: 'Just to confirm, your name is [Name] and email is [Email]. Is that correct?' (Step 3).")
+            if "caller_phone" in missing:
+                guidance.append("Ask the caller for their phone number (Step 4).")
+
+        guidance_text = " ".join(guidance)
+
         return CreateTicketResponse(
             success=False,
             complaint_no=None,
             sla_message="",
             message=(
-                f"CRITICAL ERROR. TICKET REJECTED. Missing: {', '.join(missing)}. "
-                f"You attempted to create a ticket before completing all mandatory steps. "
-                f"You MUST STOP and say to the caller: I apologize, let me start over. "
-                f"Then RESTART the ENTIRE collection from the beginning: "
-                f"STEP 1 — Ask the user to describe their issue. WAIT. "
-                f"STEP 2 — Ask: Which building are you calling from? WAIT for verbal confirmation. "
-                f"STEP 3 — Say EXACTLY: Just to confirm your name is [name] and email is [email]. Is that correct? WAIT for YES. "
-                f"STEP 4 — Say: May I have your phone number? WAIT. Repeat it back. WAIT for YES. "
-                f"STEP 5 — Say: When would you prefer our team to visit? WAIT. "
-                f"STEP 6 — Read full summary. Ask: Shall I go ahead? WAIT for YES. "
-                f"STEP 7 — ONLY then call create_ticket with ALL fields. "
-                f"DO NOT proceed without completing every step in order."
+                f"TICKET NOT CREATED YET. Missing information: {', '.join(missing)}. "
+                f"You called create_ticket prematurely. "
+                f"Do NOT reset the conversation, DO NOT say you need to start over, and DO NOT apologize or say you failed. "
+                f"Simply keep the conversation natural and collect the remaining details. "
+                f"Instruction: {guidance_text}"
             )
         )
 
