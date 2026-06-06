@@ -922,8 +922,8 @@ function HomeContent() {
         const data = await res.json();
         if (data.should_end === true) {
           stopEndPoll();
-          // ✅ Wait 3 seconds so agent finishes speaking closing line before disconnect
-          await new Promise((resolve) => setTimeout(resolve, 3000));
+          // ✅ Wait 10 seconds so agent finishes speaking closing line before disconnect
+          await new Promise((resolve) => setTimeout(resolve, 10000));
           await endCall();
         }
       } catch {

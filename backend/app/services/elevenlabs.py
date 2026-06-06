@@ -134,6 +134,10 @@ TOOLS = [
                 "priority": {
                     "type": "string",
                     "description": "EXACT PriorityName from RAG match."
+                },
+                "force_create": {
+                    "type": "boolean",
+                    "description": "Set to true ONLY if user explicitly confirmed they want a new ticket despite already having an open ticket for the same issue. Default is false."
                 }
             },
             "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
@@ -394,7 +398,7 @@ async def create_elevenlabs_agent(
             },
             "turn": {
                 "turn_timeout": 5,
-                "silence_end_call_timeout": 10
+                "silence_end_call_timeout": 90
             }
         },
         "platform_settings": {
@@ -503,7 +507,7 @@ async def update_elevenlabs_agent(
             },
             "turn": {
                 "turn_timeout": 5,
-                "silence_end_call_timeout": 10
+                "silence_end_call_timeout": 90
             }
         },
         "platform_settings": {

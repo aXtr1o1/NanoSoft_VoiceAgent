@@ -42,6 +42,9 @@ class CreateTicketRequest(BaseModel):
     division: Optional[str] = None                # DivisionCode from RAG match
     priority: Optional[str] = None                # PriorityName from RAG match
 
+    # Duplicate override — set True if user confirmed they want a new ticket despite existing open one
+    force_create: Optional[bool] = False
+
 
 class CreateTicketResponse(BaseModel):
     success: bool
