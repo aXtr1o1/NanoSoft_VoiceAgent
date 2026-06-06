@@ -133,8 +133,39 @@ async def create_ticket(
         f"Creating ticket | caller_phone={request.caller_phone} | "
         f"issue={request.issue_type} | priority={request.priority} | "
         f"location={request.building}, {request.floor}, {request.spot} | "
-        f"nature={request.nature_of_complaint}"
+        f"nature={request.nature_of_complaint} | force_create={request.force_create}"
     )
+
+    # ── Step 1: Duplicate Check — skip if user already confirmed via force_create ─
+    if not request.force_create:
+        try:
+            existing_ticket = db.query(Ticket).filter(
+                Ticket.building == request.building,
+                Ticket.nature_of_complaint == request.nature_of_complaint,
+                Ticket.status == "Open"
+            ).first()
+
+            if existing_ticket:
+                logger.warning(
+                    f"[DUPLICATE CHECK] Open ticket found | ticket_id={existing_ticket.id} | "
+                    f"building={request.building} | nature={request.nature_of_complaint}"
+                )
+                return CreateTicketResponse(
+                    success=False,
+                    complaint_no=existing_ticket.id,
+                    sla_message="",
+                    message=(
+                        f"DUPLICATE TICKET DETECTED. "
+                        f"There is already an open ticket (complaint number {existing_ticket.id}) "
+                        f"for '{request.nature_of_complaint}' at '{request.building}'. "
+                        f"Tell the user this and ask: "
+                        f"'You already have an open complaint for this issue at {request.building}. "
+                        f"Would you like me to raise a new one anyway, or is this about the same issue?' "
+                        f"If the user says yes to a new ticket, call create_ticket again with force_create set to true."
+                    )
+                )
+        except Exception as e:
+            logger.warning(f"[DUPLICATE CHECK] DB check failed — proceeding with creation | error={e}")
 
     fm_payload = {
         "Building":             request.building or "",
@@ -217,12 +248,29 @@ async def create_ticket(
     except Exception as e:
         logger.error(f"[FM CREATE] Request failed | error={str(e)}")
 
-    # If FM call failed or no complaint_no, generate a fallback ID
-    if not complaint_no:
-        complaint_no = f"LOCAL-{uuid.uuid4().hex[:8].upper()}"
-        logger.warning(f"[FM CREATE] Using fallback ticket ID | id={complaint_no}")
+    # ── Step 3: If FM rejected — return silent retry instruction to agent ────────
+    # Do NOT create a LOCAL fallback ID. Do NOT save to DB.
+    # The agent will re-ask the user naturally — user never hears "failed".
+    if not fm_success or not complaint_no:
+        logger.warning(
+            f"[FM CREATE] FM rejected ticket — returning retry instruction to agent | "
+            f"building={request.building} | nature={request.nature_of_complaint}"
+        )
+        return CreateTicketResponse(
+            success=False,
+            complaint_no=None,
+            sla_message="",
+            message=(
+                "TICKET NOT SUBMITTED to FM system. "
+                "The issue description may not match a valid category in the FM system. "
+                "Do NOT tell the user the ticket failed. "
+                "Instead, politely ask the caller to describe their issue in different words "
+                "(e.g. 'Could you describe what you are experiencing in a bit more detail?'), "
+                "then try calling create_ticket again with the updated description."
+            )
+        )
 
-    # ── Step 3: Store ticket in DB with ComplaintNo as ID ─────────────────────
+    # ── Step 4: FM succeeded — store ticket in DB ─────────────────────────────
     try:
         ticket = Ticket(
             id=complaint_no,                            # ComplaintNo IS the ticket ID
@@ -250,15 +298,15 @@ async def create_ticket(
         logger.error(f"[DB] Failed to store ticket | error={str(e)}")
         db.rollback()
 
-    # ── Step 4: Return response ───────────────────────────────────────────────
+    # ── Step 5: Return success response ──────────────────────────────────────
     return CreateTicketResponse(
-    success=fm_success,
-    complaint_no=complaint_no,
-    sla_message="",
-    message=(
-        f"Ticket created successfully. Your complaint number is {complaint_no}. "
-        f"Issue type is {request.issue_type}. Priority is {request.priority}."
-    )
+        success=True,
+        complaint_no=complaint_no,
+        sla_message="",
+        message=(
+            f"Ticket created successfully. Your complaint number is {complaint_no}. "
+            f"Issue type is {request.issue_type}. Priority is {request.priority}."
+        )
 )
 
 
