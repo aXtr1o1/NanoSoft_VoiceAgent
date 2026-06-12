@@ -140,14 +140,15 @@ B2C_TOOLS = [
                 }
             },
             "required": []
-        }
+        },
+        "response_timeout_secs": 60
     },
     {
         "name": "get_sub_services",
         "description": (
             "Fetch sub services under the main service the caller selected. "
             "Call this after the caller picks or clearly indicates a main service category. "
-            "Pass the numeric id of the selected main service."
+            "Pass the EXACT numeric id of the selected main service from the previous JSON response. NEVER guess."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/get-sub-services",
         "schema": {
@@ -171,7 +172,8 @@ B2C_TOOLS = [
                 }
             },
             "required": ["main_service_id"]
-        }
+        },
+        "response_timeout_secs": 60
     },
     {
         "name": "get_sub_sub_services",
@@ -179,7 +181,7 @@ B2C_TOOLS = [
             "Fetch specific service items (with price range) under the selected sub service. "
             "MANDATORY: You MUST call this immediately after the caller picks a sub service. "
             "Never assume a sub service is the final level. Always call this tool to check. "
-            "Pass both the main_service_id and sub_service_id."
+            "Pass the EXACT main_service_id and sub_service_id from the previous JSON responses. NEVER guess."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/get-sub-sub-services",
         "schema": {
@@ -207,7 +209,8 @@ B2C_TOOLS = [
                 }
             },
             "required": ["main_service_id", "sub_service_id"]
-        }
+        },
+        "response_timeout_secs": 60
     },
     {
         "name": "save_booking",
@@ -450,7 +453,7 @@ async def create_b2c_elevenlabs_agent(
                 # Brief first_message — greets the caller immediately on connect.
                 # The LLM then calls get_main_services AFTER the user responds,
                 # avoiding any silent startup delay while the tool loads.
-                "first_message": f"Hi there! I'm {{agent_name}}. I'm here to help you find and book the right service. Would you like to hear our available services, or do you already have a specific service in mind?",
+                "first_message": f"Hi there! I'm {name}. I'm here to help you find and book the right service. Would you like to hear our available services, or do you already have a specific service in mind?",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
@@ -553,7 +556,7 @@ async def update_b2c_elevenlabs_agent(
                     )
                 },
                 # Brief first_message to immediately greet the caller on connect.
-                "first_message": f"Hi there! I'm {{agent_name}}. I'm here to help you find and book the right service. Would you like to hear our available services, or do you already have a specific service in mind?",
+                "first_message": f"Hi there! I'm {name}. I'm here to help you find and book the right service. Would you like to hear our available services, or do you already have a specific service in mind?",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
