@@ -818,6 +818,11 @@ function HomeContent() {
           conversation_id: "",
           location_context: locationContext,
           agent_name: agentInfo?.name || "Nano AI",
+
+          // Today's date injected at call-time so the model resolves
+          // "tomorrow", "next Friday", etc. accurately every day.
+          today_date: new Date().toISOString().slice(0, 10),                    // e.g. "2026-06-12"
+          today_day: new Date().toLocaleDateString("en-US", { weekday: "long" }), // e.g. "Friday"
         },
         onConnect: ({ conversationId: cId }) => {
           conversationIdRef.current = cId;

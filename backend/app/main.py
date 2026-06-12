@@ -12,6 +12,7 @@ import models
 from routers import users, agents, conversations, voices, webhook, agent_themes
 from logger import get_logger
 from routers import knowledge_base
+from routers import b2c_webhook
 import logging
 
 
@@ -54,6 +55,14 @@ try:
             logger.info("conversations.sub_user_id column ensured.")
         except Exception as e:
             logger.warning(f"Error adding sub_user_id: {e}")
+
+        try:
+            logger.info("Ensuring users.agent_type exists...")
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_type VARCHAR DEFAULT 'complaint'"))
+            conn.commit()
+            logger.info("users.agent_type column ensured.")
+        except Exception as e:
+            logger.warning(f"Error adding agent_type: {e}")
 except Exception as e:
     logger.error(f"Failed to connect for migrations: {e}")
 
@@ -101,8 +110,13 @@ app.include_router(knowledge_base.router)
 # These endpoints are called by ElevenLabs during live voice conversations
 app.include_router(webhook.router)
 
+# NEW — B2C Webhook router for Service Provider agent tool calls
+# Completely isolated from the complaint agent webhook
+app.include_router(b2c_webhook.router)
+
 logger.info("All routers registered")
 logger.info("Webhook endpoints active at /webhook/*")
+logger.info("B2C Webhook endpoints active at /b2c-webhook/*")
 
 
 # ─── Health Check ──────────────────────────────────────────────────────────────
@@ -112,10 +126,15 @@ def root():
     return {
         "status": "ok",
         "message": "Nano AI — FM Voice Agent Platform is running.",
-        "webhook_endpoints": {
-    "create_ticket":     "POST /webhook/create-ticket",
-    "get_ticket_status": "POST /webhook/get-ticket-status",
-    "chat_bridge":       "POST /webhook/chat",
-    "get_locations":     "POST /webhook/get-locations"
-}
-    }
+        "complaint_agent_endpoints": {
+            "create_ticket":     "POST /webhook/create-ticket",
+            "get_ticket_status": "POST /webhook/get-ticket-status",
+            "chat_bridge":       "POST /webhook/chat",
+            "get_locations":     "POST /webhook/get-locations"
+        },
+        "service_provider_agent_endpoints": {
+            "get_main_services":     "POST /b2c-webhook/get-main-services",
+            "get_sub_services":      "POST /b2c-webhook/get-sub-services",
+            "get_sub_sub_services":  "POST /b2c-webhook/get-sub-sub-services",
+        }
+    }
