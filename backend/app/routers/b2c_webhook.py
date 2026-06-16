@@ -104,10 +104,13 @@ async def b2c_get_main_services(
     b2c_url = _resolve_b2c_url(request.user_id, db)
 
     try:
-        result = await get_main_services(b2c_url=b2c_url)
+        result = await get_main_services(
+            b2c_url=b2c_url,
+            attempt=request.attempt or 1
+        )
         logger.info(
             f"[B2C TOOL RESULT] get_main_services | "
-            f"success={result.success} | count={len(result.services)}"
+            f"success={result.success} | count={len(result.services)} | attempt={request.attempt}"
         )
         return result
     except Exception as e:
@@ -142,11 +145,12 @@ async def b2c_get_sub_services(
         result = await get_sub_services(
             b2c_url=b2c_url,
             main_service_id=request.main_service_id,
-            main_service_name=request.main_service_name or ""
+            main_service_name=request.main_service_name or "",
+            attempt=request.attempt or 1
         )
         logger.info(
             f"[B2C TOOL RESULT] get_sub_services | "
-            f"success={result.success} | count={len(result.services)}"
+            f"success={result.success} | count={len(result.services)} | attempt={request.attempt}"
         )
         return result
     except Exception as e:
@@ -184,11 +188,12 @@ async def b2c_get_sub_sub_services(
             b2c_url=b2c_url,
             main_service_id=request.main_service_id,
             sub_service_id=request.sub_service_id,
-            sub_service_name=request.sub_service_name or ""
+            sub_service_name=request.sub_service_name or "",
+            attempt=request.attempt or 1
         )
         logger.info(
             f"[B2C TOOL RESULT] get_sub_sub_services | "
-            f"success={result.success} | count={len(result.services)}"
+            f"success={result.success} | count={len(result.services)} | attempt={request.attempt}"
         )
         return result
     except Exception as e:
@@ -230,10 +235,14 @@ async def b2c_save_booking(
     b2c_url = _resolve_b2c_url(request.user_id, db)
 
     try:
-        result = await save_booking(b2c_url=b2c_url, req=request)
+        result = await save_booking(
+            b2c_url=b2c_url,
+            req=request,
+            attempt=request.attempt or 1
+        )
         logger.info(
             f"[B2C TOOL RESULT] save_booking | success={result.success} | "
-            f"validation_failed={result.validation_failed} | sr_no={result.sr_no}"
+            f"validation_failed={result.validation_failed} | sr_no={result.sr_no} | attempt={request.attempt}"
         )
         return result
     except Exception as e:

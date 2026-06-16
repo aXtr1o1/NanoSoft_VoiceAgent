@@ -50,9 +50,11 @@ class GetMainServicesRequest(BaseModel):
     Called by ElevenLabs agent at the start of the conversation.
     No parameters needed — fetches all active main services.
     Dynamic variables (user_id, conversation_id) passed for identity tracking.
+    attempt: incremented by the model on each retry (1=first call, 2=second, 3=third).
     """
     user_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    attempt: Optional[int] = 1  # 1-based retry counter passed by the model on retries
 
 
 class GetMainServicesResponse(BaseModel):
@@ -69,11 +71,13 @@ class GetSubServicesRequest(BaseModel):
     """
     Called after user selects a main service.
     Agent passes the selected main_service_id.
+    attempt: incremented by the model on each retry (1=first call, 2=second, 3=third).
     """
     main_service_id: int          # BTCMainServiceIDPK selected by caller
     main_service_name: Optional[str] = None  # For logging/context
     user_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    attempt: Optional[int] = 1  # 1-based retry counter passed by the model on retries
 
 
 class GetSubServicesResponse(BaseModel):
@@ -91,12 +95,14 @@ class GetSubSubServicesRequest(BaseModel):
     """
     Called after user selects a sub service.
     Agent passes both main_service_id and sub_service_id.
+    attempt: incremented by the model on each retry (1=first call, 2=second, 3=third).
     """
     main_service_id: int          # BTCMainServiceIDPK
     sub_service_id: int           # BTCSubServiceIDPK selected by caller
     sub_service_name: Optional[str] = None   # For logging/context
     user_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    attempt: Optional[int] = 1  # 1-based retry counter passed by the model on retries
 
 
 # ─── get_sub_sub_services ─────────────────────────────────────────────────────
@@ -105,12 +111,14 @@ class GetSubSubServicesRequest(BaseModel):
     """
     Called after user selects a sub service.
     Agent passes both main_service_id and sub_service_id.
+    attempt: incremented by the model on each retry (1=first call, 2=second, 3=third).
     """
     main_service_id: int          # BTCMainServiceIDPK
     sub_service_id: int           # BTCSubServiceIDPK selected by caller
     sub_service_name: Optional[str] = None   # For logging/context
     user_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    attempt: Optional[int] = 1  # 1-based retry counter passed by the model on retries
 
 
 class GetSubSubServicesResponse(BaseModel):
@@ -138,6 +146,7 @@ class SaveBookingRequest(BaseModel):
 
     scheduled_date: YYYY-MM-DD  (e.g. "2026-06-14")
     scheduled_time: time range  (e.g. "09 AM to 11 AM")
+    attempt: 1-based retry counter (1=first call, 2=second, 3=third).
     """
     main_service_id: int
     main_service_name: Optional[str] = None
@@ -153,6 +162,7 @@ class SaveBookingRequest(BaseModel):
     comments: Optional[str] = None
     user_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    attempt: Optional[int] = 1   # 1-based retry counter passed by the model on retries
 
 
 class SaveBookingResponse(BaseModel):

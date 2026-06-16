@@ -124,7 +124,8 @@ B2C_TOOLS = [
             "CALL THIS IMMEDIATELY WHEN THE CALL CONNECTS — before saying anything to the caller. "
             "This fetches the live list of all available service categories. "
             "Use the returned service names to introduce yourself and the available services. "
-            "Do NOT wait for the caller to ask — call this tool as your very first action."
+            "Do NOT wait for the caller to ask — call this tool as your very first action. "
+            "If the tool returns a [SYSTEM:] instruction, follow it exactly."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/get-main-services",
         "schema": {
@@ -137,18 +138,29 @@ B2C_TOOLS = [
                 "conversation_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
+                },
+                "attempt": {
+                    "type": "integer",
+                    "description": (
+                        "The current attempt number. Pass 1 on the first call. "
+                        "If the tool returns a [SYSTEM:] retry instruction, increment this by 1 "
+                        "and call the tool again with attempt=2, then attempt=3 if needed. "
+                        "Never exceed 3."
+                    )
                 }
             },
             "required": []
         },
-        "response_timeout_secs": 60
+        "response_timeout_secs": 60,
+        "disable_input_during_tool_call": True   # Hard-mutes mic for entire API fetch duration
     },
     {
         "name": "get_sub_services",
         "description": (
             "Fetch sub services under the main service the caller selected. "
             "Call this after the caller picks or clearly indicates a main service category. "
-            "Pass the EXACT numeric id of the selected main service from the previous JSON response. NEVER guess."
+            "Pass the EXACT numeric id of the selected main service from the previous JSON response. NEVER guess. "
+            "If the tool returns a [SYSTEM:] retry instruction, follow it exactly."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/get-sub-services",
         "schema": {
@@ -169,11 +181,21 @@ B2C_TOOLS = [
                 "conversation_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
+                },
+                "attempt": {
+                    "type": "integer",
+                    "description": (
+                        "The current attempt number. Pass 1 on the first call. "
+                        "If the tool returns a [SYSTEM:] retry instruction, increment this by 1 "
+                        "and call the tool again with attempt=2, then attempt=3 if needed. "
+                        "Never exceed 3."
+                    )
                 }
             },
             "required": ["main_service_id"]
         },
-        "response_timeout_secs": 60
+        "response_timeout_secs": 60,
+        "disable_input_during_tool_call": True   # Hard-mutes mic for entire API fetch duration
     },
     {
         "name": "get_sub_sub_services",
@@ -181,7 +203,8 @@ B2C_TOOLS = [
             "Fetch specific service items (with price range) under the selected sub service. "
             "MANDATORY: You MUST call this immediately after the caller picks a sub service. "
             "Never assume a sub service is the final level. Always call this tool to check. "
-            "Pass the EXACT main_service_id and sub_service_id from the previous JSON responses. NEVER guess."
+            "Pass the EXACT main_service_id and sub_service_id from the previous JSON responses. NEVER guess. "
+            "If the tool returns a [SYSTEM:] retry instruction, follow it exactly."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/get-sub-sub-services",
         "schema": {
@@ -206,21 +229,33 @@ B2C_TOOLS = [
                 "conversation_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
+                },
+                "attempt": {
+                    "type": "integer",
+                    "description": (
+                        "The current attempt number. Pass 1 on the first call. "
+                        "If the tool returns a [SYSTEM:] retry instruction, increment this by 1 "
+                        "and call the tool again with attempt=2, then attempt=3 if needed. "
+                        "Never exceed 3."
+                    )
                 }
             },
             "required": ["main_service_id", "sub_service_id"]
         },
-        "response_timeout_secs": 60
+        "response_timeout_secs": 60,
+        "disable_input_during_tool_call": True   # Hard-mutes mic for entire API fetch duration
     },
     {
         "name": "save_booking",
         "description": (
             "Save the confirmed booking to the system. "
-            "Call this after the caller has confirmed their booking details. "
+            "Call this ONLY after the caller has confirmed their booking details. "
             "Pass all collected IDs, the scheduled date (YYYY-MM-DD format), "
             "the scheduled time (e.g. '09 AM to 11 AM'), caller name, and phone. "
             "The tool returns either a service request number on success, "
-            "or a validation message (e.g. day is a week-off) — relay the result to the caller."
+            "a validation message (e.g. day is a week-off — ask the caller for a new date), "
+            "or a [SYSTEM:] retry instruction if the booking system is temporarily busy. "
+            "If you receive a [SYSTEM:] instruction, follow it exactly — speak warmly, then retry."
         ),
         "url": f"{BACKEND_URL}/b2c-webhook/save-booking",
         "schema": {
@@ -281,11 +316,21 @@ B2C_TOOLS = [
                 "conversation_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
+                },
+                "attempt": {
+                    "type": "integer",
+                    "description": (
+                        "The current attempt number. Pass 1 on the first call. "
+                        "If the tool returns a [SYSTEM:] retry instruction, speak warmly first, "
+                        "then call save_booking again with ALL the same parameters but attempt=2, "
+                        "then attempt=3 if needed. Never exceed 3."
+                    )
                 }
             },
             "required": ["main_service_id", "scheduled_date", "scheduled_time"]
         },
-        "response_timeout_secs": 60   # save_booking chains 4 API calls on a slow server
+        "response_timeout_secs": 90,   # save_booking chains 4 API calls; extra time for retry warmup speech
+        "disable_input_during_tool_call": True   # Hard-mutes mic for entire save chain duration
     },
     {
         "name": "end_conversation",
@@ -335,9 +380,22 @@ B2C_DATA_COLLECTION_FIELDS = {
 
 # ─── Create a Single B2C Tool on ElevenLabs ───────────────────────────────────
 
-async def create_b2c_elevenlabs_tool(name: str, description: str, url: str, schema: dict, response_timeout_secs: int = 20) -> str:
-    """Creates a single webhook tool on ElevenLabs. Returns tool_id."""
-    logger.info(f"[B2C] Creating ElevenLabs tool | name={name}")
+async def create_b2c_elevenlabs_tool(
+    name: str,
+    description: str,
+    url: str,
+    schema: dict,
+    response_timeout_secs: int = 20,
+    disable_input_during_tool_call: bool = True
+) -> str:
+    """Creates a single webhook tool on ElevenLabs. Returns tool_id.
+    
+    disable_input_during_tool_call: When True, ElevenLabs hard-mutes the user's
+    microphone for the ENTIRE duration of the tool call — not just while the agent
+    is speaking. This is the primary mechanism that prevents caller interference
+    during backend API fetches.
+    """
+    logger.info(f"[B2C] Creating ElevenLabs tool | name={name} | mic_muted={disable_input_during_tool_call}")
 
     payload = {
         "tool_config": {
@@ -345,6 +403,7 @@ async def create_b2c_elevenlabs_tool(name: str, description: str, url: str, sche
             "name": name,
             "description": description,
             "response_timeout_secs": response_timeout_secs,
+            "disable_input_during_tool_call": disable_input_during_tool_call,
             "api_schema": {
                 "url": url,
                 "method": "POST",
@@ -389,7 +448,8 @@ async def create_all_b2c_tools() -> list:
                 description=tool["description"],
                 url=tool["url"],
                 schema=tool["schema"],
-                response_timeout_secs=tool.get("response_timeout_secs", 20)
+                response_timeout_secs=tool.get("response_timeout_secs", 20),
+                disable_input_during_tool_call=tool.get("disable_input_during_tool_call", True)
             )
             tool_ids.append(tool_id)
             logger.info(f"[B2C] Tool ready | name={tool['name']} | tool_id={tool_id}")
@@ -471,11 +531,11 @@ async def create_b2c_elevenlabs_agent(
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             },
             "turn": {
-                # 20s timeout — gives the LLM enough time to call get_main_services
-                # at call start without ElevenLabs firing silence detection mid-tool-call.
+                # tool_call_timeout must exceed the slowest endpoint (observed: 14-15s).
+                # Set to 90s to safely cover all 4 chained save_booking API calls + retries.
                 "turn_timeout": 20,
                 "silence_end_call_timeout": 90,
-                "tool_call_timeout": 15
+                "tool_call_timeout": 90
             }
         },
         "platform_settings": {
@@ -574,9 +634,11 @@ async def update_b2c_elevenlabs_agent(
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             },
             "turn": {
+                # tool_call_timeout must exceed the slowest endpoint (observed: 14-15s).
+                # Set to 90s to safely cover all 4 chained save_booking API calls + retries.
                 "turn_timeout": 20,
                 "silence_end_call_timeout": 90,
-                "tool_call_timeout": 15
+                "tool_call_timeout": 90
             }
         },
         "platform_settings": {

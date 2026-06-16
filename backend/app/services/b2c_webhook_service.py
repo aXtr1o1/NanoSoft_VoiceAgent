@@ -40,11 +40,46 @@ def _b2c_endpoint(base_url: str) -> str:
     return f"{base_url.rstrip('/')}/FPC15S3/"
 
 
+# ─── Retry Helper ────────────────────────────────────────────────────────────
+
+_RETRY_SYSTEM_MESSAGES = [
+    # Attempt index 0 = first call succeeded (no message needed)
+    # Returned after attempt 1 (index 1) fails:
+    (
+        "[SYSTEM: The service catalog is taking a moment to load — likely due to high traffic. "
+        "Speak a short warm sentence to the caller telling them you are retrying (e.g. 'It looks "
+        "like our system is a bit busy right now — let me try that one more time for you!'). "
+        "Generate the phrase naturally in your own words. Then immediately call this same tool again "
+        "with the same parameters.]"
+    ),
+    # Returned after attempt 2 (index 2) fails:
+    (
+        "[SYSTEM: A second attempt also failed to reach the service catalog. "
+        "Speak a short warm sentence to reassure the caller (e.g. 'Almost there — let me give it "
+        "one final try!'). Generate the phrase naturally in your own words. "
+        "Then immediately call this same tool one last time with the same parameters.]"
+    ),
+    # Returned after attempt 3 (index 3) fails — all retries exhausted:
+    (
+        "[SYSTEM: All 3 attempts to reach the service catalog have failed. "
+        "Tell the caller warmly and apologetically that the service catalog is temporarily unavailable "
+        "and ask them to try again in a few minutes (e.g. 'I'm so sorry — our service catalog seems "
+        "to be taking a break right now. Please do try calling back in a few minutes, we'd love to "
+        "help you book your service!'). Generate this closing message naturally in your own words. "
+        "Then call end_conversation.]"
+    ),
+]
+
+MAX_RETRIES = 3
+
+
 # ─── 1. Get Main Services ─────────────────────────────────────────────────────
 
-async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
+async def get_main_services(b2c_url: str, attempt: int = 1) -> GetMainServicesResponse:
     """
     Fetches all active main service categories from the tenant's B2C system.
+    Supports up to MAX_RETRIES attempts. On failure, returns a [SYSTEM:] instruction
+    to the model telling it to relay a friendly retry message and call again.
 
     b2c_url: comes from user.base_url in the DB — not hardcoded.
 
@@ -52,7 +87,7 @@ async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
         {"data": {"p11": 1, "p12": 50, "p13": "BTCMainServiceID"}}
     """
     endpoint = _b2c_endpoint(b2c_url)
-    logger.info(f"[B2C] Fetching main services | endpoint={endpoint}")
+    logger.info(f"[B2C] Fetching main services | endpoint={endpoint} | attempt={attempt}/{MAX_RETRIES}")
 
     payload = {
         "data": {
@@ -62,29 +97,30 @@ async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
         }
     }
 
+    def _failure_response(attempt: int) -> GetMainServicesResponse:
+        """Returns a model instruction for retry or final exhaustion."""
+        msg_index = min(attempt, MAX_RETRIES) - 1  # 0-based index capped at last message
+        system_msg = _RETRY_SYSTEM_MESSAGES[msg_index]
+        logger.warning(f"[B2C] get_main_services failed | attempt={attempt} | returning system message")
+        return GetMainServicesResponse(success=False, message=system_msg)
+
     try:
         logger.info(f"[B2C PAYLOAD] get_main_services | url={endpoint} | payload={payload}")
         async with httpx.AsyncClient(timeout=B2C_TIMEOUT) as client:
             response = await client.post(endpoint, json=payload)
 
-        logger.info(f"[B2C] get_main_services | status={response.status_code}")
+        logger.info(f"[B2C] get_main_services | status={response.status_code} | attempt={attempt}")
 
         if response.status_code != 200:
-            logger.error(f"[B2C] get_main_services failed | status={response.status_code}")
-            return GetMainServicesResponse(
-                success=False,
-                message=f"Service catalog unavailable (HTTP {response.status_code}). Please try again shortly."
-            )
+            logger.error(f"[B2C] get_main_services failed | status={response.status_code} | attempt={attempt}")
+            return _failure_response(attempt)
 
         raw = response.json()
         records = raw.get("Output", {}).get("data", []) or raw.get("data", [])
 
         if not records:
-            logger.warning("[B2C] get_main_services returned no records")
-            return GetMainServicesResponse(
-                success=False,
-                message="No service categories found in the system right now."
-            )
+            logger.warning(f"[B2C] get_main_services returned no records | attempt={attempt}")
+            return _failure_response(attempt)
 
         items = []
         for rec in records:
@@ -100,7 +136,7 @@ async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
                     week_off=week_off or None
                 ))
 
-        logger.info(f"[B2C] get_main_services | parsed {len(items)} services")
+        logger.info(f"[B2C] get_main_services | parsed {len(items)} services | attempt={attempt}")
 
         names = [item.name for item in items]
         if len(names) == 1:
@@ -115,11 +151,8 @@ async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
         )
 
     except httpx.RequestError as e:
-        logger.error(f"[B2C] get_main_services request error | error={str(e)}")
-        return GetMainServicesResponse(
-            success=False,
-            message="Unable to reach the service system. Please try again in a moment."
-        )
+        logger.error(f"[B2C] get_main_services request error | error={str(e)} | attempt={attempt}")
+        return _failure_response(attempt)
 
 
 # ─── 2. Get Sub Services ──────────────────────────────────────────────────────
@@ -127,17 +160,20 @@ async def get_main_services(b2c_url: str) -> GetMainServicesResponse:
 async def get_sub_services(
     b2c_url: str,
     main_service_id: int,
-    main_service_name: str = ""
+    main_service_name: str = "",
+    attempt: int = 1
 ) -> GetSubServicesResponse:
     """
     Fetches sub services under a given main service.
+    Supports up to MAX_RETRIES attempts. On failure, returns a [SYSTEM:] instruction
+    to the model telling it to relay a friendly retry message and call again.
     b2c_url: from user.base_url in DB.
 
     B2C API body:
         {"data": {"p1": <main_id>, "p11": 1, "p12": 50, "p13": "BTCSubServiceID"}}
     """
     endpoint = _b2c_endpoint(b2c_url)
-    logger.info(f"[B2C] Fetching sub services | endpoint={endpoint} | main_id={main_service_id}")
+    logger.info(f"[B2C] Fetching sub services | endpoint={endpoint} | main_id={main_service_id} | attempt={attempt}/{MAX_RETRIES}")
 
     payload = {
         "data": {
@@ -148,20 +184,26 @@ async def get_sub_services(
         }
     }
 
+    def _failure_response(attempt: int) -> GetSubServicesResponse:
+        msg_index = min(attempt, MAX_RETRIES) - 1
+        system_msg = _RETRY_SYSTEM_MESSAGES[msg_index]
+        logger.warning(f"[B2C] get_sub_services failed | attempt={attempt} | returning system message")
+        return GetSubServicesResponse(
+            success=False,
+            main_service_id=main_service_id,
+            main_service_name=main_service_name,
+            message=system_msg
+        )
+
     try:
         logger.info(f"[B2C PAYLOAD] get_sub_services | url={endpoint} | payload={payload}")
         async with httpx.AsyncClient(timeout=B2C_TIMEOUT) as client:
             response = await client.post(endpoint, json=payload)
 
-        logger.info(f"[B2C] get_sub_services | status={response.status_code}")
+        logger.info(f"[B2C] get_sub_services | status={response.status_code} | attempt={attempt}")
 
         if response.status_code != 200:
-            return GetSubServicesResponse(
-                success=False,
-                main_service_id=main_service_id,
-                main_service_name=main_service_name,
-                message=f"Could not fetch sub services (HTTP {response.status_code})."
-            )
+            return _failure_response(attempt)
 
         raw = response.json()
         records = raw.get("Output", {}).get("data", []) or raw.get("data", [])
@@ -174,7 +216,7 @@ async def get_sub_services(
                 "Do NOT say there are 0 options. Immediately ask the caller how many units they want serviced.]"
             )
             return GetSubServicesResponse(
-                success=True, # Valid path
+                success=True,  # Valid path
                 main_service_id=main_service_id,
                 main_service_name=main_service_name,
                 services=[],
@@ -190,7 +232,7 @@ async def get_sub_services(
             if sub_id and name:
                 items.append(SubServiceItem(id=sub_id, name=name, fixed_fee=fixed_fee))
 
-        logger.info(f"[B2C] get_sub_services | parsed {len(items)} items")
+        logger.info(f"[B2C] get_sub_services | parsed {len(items)} items | attempt={attempt}")
 
         label = main_service_name or "that category"
         names = [item.name for item in items]
@@ -211,13 +253,8 @@ async def get_sub_services(
         )
 
     except httpx.RequestError as e:
-        logger.error(f"[B2C] get_sub_services request error | error={str(e)}")
-        return GetSubServicesResponse(
-            success=False,
-            main_service_id=main_service_id,
-            main_service_name=main_service_name,
-            message="Unable to reach the service system. Please try again."
-        )
+        logger.error(f"[B2C] get_sub_services request error | error={str(e)} | attempt={attempt}")
+        return _failure_response(attempt)
 
 
 # ─── 3. Get Sub-Sub Services ──────────────────────────────────────────────────
@@ -226,10 +263,13 @@ async def get_sub_sub_services(
     b2c_url: str,
     main_service_id: int,
     sub_service_id: int,
-    sub_service_name: str = ""
+    sub_service_name: str = "",
+    attempt: int = 1
 ) -> GetSubSubServicesResponse:
     """
     Fetches specific service items (with price range).
+    Supports up to MAX_RETRIES attempts. On failure, returns a [SYSTEM:] instruction
+    to the model telling it to relay a friendly retry message and call again.
     b2c_url: from user.base_url in DB.
 
     B2C API body:
@@ -238,7 +278,7 @@ async def get_sub_sub_services(
     endpoint = _b2c_endpoint(b2c_url)
     logger.info(
         f"[B2C] Fetching sub-sub services | endpoint={endpoint} | "
-        f"main_id={main_service_id} | sub_id={sub_service_id}"
+        f"main_id={main_service_id} | sub_id={sub_service_id} | attempt={attempt}/{MAX_RETRIES}"
     )
 
     payload = {
@@ -251,35 +291,40 @@ async def get_sub_sub_services(
         }
     }
 
+    def _failure_response(attempt: int) -> GetSubSubServicesResponse:
+        msg_index = min(attempt, MAX_RETRIES) - 1
+        system_msg = _RETRY_SYSTEM_MESSAGES[msg_index]
+        logger.warning(f"[B2C] get_sub_sub_services failed | attempt={attempt} | returning system message")
+        return GetSubSubServicesResponse(
+            success=False,
+            main_service_id=main_service_id,
+            sub_service_id=sub_service_id,
+            sub_service_name=sub_service_name,
+            message=system_msg
+        )
+
     try:
         logger.info(f"[B2C PAYLOAD] get_sub_sub_services | url={endpoint} | payload={payload}")
         async with httpx.AsyncClient(timeout=B2C_TIMEOUT) as client:
             response = await client.post(endpoint, json=payload)
 
-        logger.info(f"[B2C] get_sub_sub_services | status={response.status_code}")
+        logger.info(f"[B2C] get_sub_sub_services | status={response.status_code} | attempt={attempt}")
 
         if response.status_code != 200:
-            return GetSubSubServicesResponse(
-                success=False,
-                main_service_id=main_service_id,
-                sub_service_id=sub_service_id,
-                sub_service_name=sub_service_name,
-                message=f"Could not fetch service details (HTTP {response.status_code})."
-            )
+            return _failure_response(attempt)
 
         raw = response.json()
         records = raw.get("Output", {}).get("data", []) or raw.get("data", [])
 
         if not records:
             # When there are no sub-sub-services, the sub-service is the final choice.
-            # We pass this instruction cleanly to the LLM via the summary field.
             summary_msg = (
                 f"[SYSTEM: {sub_service_name or 'This service'} has no further sub-options. "
                 "The caller's current selection is the final service. "
                 "Do NOT say there are 0 options. Immediately ask the caller how many units they want serviced.]"
             )
             return GetSubSubServicesResponse(
-                success=True, # It's a valid path, just no further options
+                success=True,  # It's a valid path, just no further options
                 main_service_id=main_service_id,
                 sub_service_id=sub_service_id,
                 sub_service_name=sub_service_name,
@@ -306,7 +351,7 @@ async def get_sub_sub_services(
                     sub_service_id=sub_service_id
                 ))
 
-        logger.info(f"[B2C] get_sub_sub_services | parsed {len(items)} items")
+        logger.info(f"[B2C] get_sub_sub_services | parsed {len(items)} items | attempt={attempt}")
 
         label = sub_service_name or "that service"
         if len(items) == 1:
@@ -328,14 +373,8 @@ async def get_sub_sub_services(
         )
 
     except httpx.RequestError as e:
-        logger.error(f"[B2C] get_sub_sub_services request error | error={str(e)}")
-        return GetSubSubServicesResponse(
-            success=False,
-            main_service_id=main_service_id,
-            sub_service_id=sub_service_id,
-            sub_service_name=sub_service_name,
-            message="Unable to reach the service system. Please try again."
-        )
+        logger.error(f"[B2C] get_sub_sub_services request error | error={str(e)} | attempt={attempt}")
+        return _failure_response(attempt)
 
 
 # ─── Helper ───────────────────────────────────────────────────────────────────
@@ -379,18 +418,59 @@ def _parse_time_range(scheduled_time: str, scheduled_date: str):
 
 # ─── 4. Save Booking ──────────────────────────────────────────────────────────
 
+_SAVE_RETRY_SYSTEM_MESSAGES = [
+    # Returned after save attempt 1 (index 0) fails:
+    (
+        "[SYSTEM: The booking system is taking a moment to process — likely due to high traffic. "
+        "Speak a short warm sentence to reassure the caller (e.g. 'It seems our booking system is "
+        "a bit busy right now — let me try confirming that for you one more time!'). "
+        "Generate the phrase naturally in your own words. "
+        "Then immediately call save_booking again with ALL the same parameters (attempt=2).]"
+    ),
+    # Returned after save attempt 2 (index 1) fails:
+    (
+        "[SYSTEM: A second booking attempt also failed. "
+        "Speak a short warm sentence to reassure the caller (e.g. 'Almost there — let me give it "
+        "one final try!'). Generate the phrase naturally in your own words. "
+        "Then immediately call save_booking one last time with the same parameters (attempt=3).]"
+    ),
+    # Returned after save attempt 3 (index 2) fails — all retries exhausted:
+    (
+        "[SYSTEM: All 3 booking attempts have failed. "
+        "Apologize warmly and let the caller know the booking system is temporarily unavailable. "
+        "Assure them their details are safe and they can call back in a few minutes to complete the booking. "
+        "Example: 'I'm so sorry about this — our booking system seems to be temporarily unavailable. "
+        "Your service details are all noted, so please do give us a call back in a few minutes and we'll "
+        "get you booked right away!' Generate this naturally in your own words. "
+        "Then call end_conversation.]"
+    ),
+]
+
+MAX_SAVE_RETRIES = 3
+
+
 async def save_booking(
     b2c_url: str,
     req: SaveBookingRequest,
+    attempt: int = 1,
 ) -> SaveBookingResponse:
     """
     3-step save flow:
-      1. FP1517S2 — Validate. If alert returned, stop and return alert message.
+      1. FP1517S2 — Validate. If alert returned, stop and return alert message (NOT retried).
       2. FP1517S1 — Save Track Request. Returns the new Track Request ID.
+         If this fails, returns a [SYSTEM:] retry instruction (up to MAX_SAVE_RETRIES).
       3. FP1538S1 — Save SS Details (only when sub_sub_service_id is present).
-    Returns SR No on success, or a validation message if the date/time is invalid.
+    Returns SR No on success, a [SYSTEM:] retry instruction on connectivity failure,
+    or a validation message if the date/time is invalid (caller must choose a new slot).
     """
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    def _save_failure_response(attempt: int) -> SaveBookingResponse:
+        """Returns a [SYSTEM:] retry instruction or final exhaustion message."""
+        msg_index = min(attempt, MAX_SAVE_RETRIES) - 1  # 0-based
+        system_msg = _SAVE_RETRY_SYSTEM_MESSAGES[msg_index]
+        logger.warning(f"[B2C] save_booking failed | attempt={attempt} | returning system message")
+        return SaveBookingResponse(success=False, message=system_msg)
 
     # Parse the time range into start/end datetimes for p13/p14
     p13, p14 = _parse_time_range(req.scheduled_time, req.scheduled_date)
@@ -439,10 +519,14 @@ async def save_booking(
     save_url     = f"{b2c_url.rstrip('/')}/FP1517S1/"
     ss_url       = f"{b2c_url.rstrip('/')}/FP1538S1/"
 
+    logger.info(f"[B2C] save_booking | attempt={attempt}/{MAX_SAVE_RETRIES} | date={req.scheduled_date} | time={req.scheduled_time}")
+
     async with httpx.AsyncClient(timeout=B2C_TIMEOUT) as client:
 
-        # ── Step 1: Validate ─────────────────────────────────────────────────
-        logger.info(f"[B2C PAYLOAD] validate_booking | url={validate_url} | payload={save_payload}")
+        # ── Step 1: Validate ─────────────────────────────────────────────────────
+        # Validation failures (e.g. week-off days) are NOT retried — the caller must
+        # choose a different date. Only connectivity failures trigger the retry loop.
+        logger.info(f"[B2C PAYLOAD] validate_booking | url={validate_url} | attempt={attempt}")
         try:
             val_resp = await client.post(validate_url, json=save_payload)
             if val_resp.status_code == 200:
@@ -459,33 +543,28 @@ async def save_booking(
                         if alert.get("IsAlert") == 1:
                             msg = alert.get("AlertMessage", "Validation failed. Please choose a different date or time.")
                             logger.warning(f"[B2C] Validation alert | message={msg}")
+                            # Validation failure: NOT a retry scenario — the caller must pick a new slot
                             return SaveBookingResponse(
                                 success=False,
                                 validation_failed=True,
                                 message=msg
                             )
-            logger.info("[B2C] Validation passed")
+            logger.info(f"[B2C] Validation passed | attempt={attempt}")
         except Exception as e:
-            # Validation API call failed — log and continue to save
-            logger.warning(f"[B2C] Validation API failed, proceeding to save | error={e}")
+            # Validation API call failed — log and continue to save (non-blocking)
+            logger.warning(f"[B2C] Validation API failed, proceeding to save | error={e} | attempt={attempt}")
 
-        # ── Step 2: Save Track Request ────────────────────────────────────────
-        logger.info(f"[B2C PAYLOAD] save_track_request | url={save_url} | payload={save_payload}")
+        # ── Step 2: Save Track Request ────────────────────────────────────────────
+        logger.info(f"[B2C PAYLOAD] save_track_request | url={save_url} | attempt={attempt}")
         try:
             save_resp = await client.post(save_url, json=save_payload)
         except Exception as e:
-            logger.error(f"[B2C] Save API request failed | error={e}")
-            return SaveBookingResponse(
-                success=False,
-                message="Unable to save the booking right now. Please try again."
-            )
+            logger.error(f"[B2C] Save API request failed | error={e} | attempt={attempt}")
+            return _save_failure_response(attempt)
 
         if save_resp.status_code != 200:
-            logger.error(f"[B2C] Save failed | status={save_resp.status_code} | body={save_resp.text[:200]}")
-            return SaveBookingResponse(
-                success=False,
-                message=f"Booking save failed (HTTP {save_resp.status_code}). Please try again."
-            )
+            logger.error(f"[B2C] Save failed | status={save_resp.status_code} | attempt={attempt} | body={save_resp.text[:200]}")
+            return _save_failure_response(attempt)
 
         save_data = save_resp.json()
         logger.debug(f"[B2C] FP1517S1 response | {str(save_data)[:300]}")
@@ -507,9 +586,9 @@ async def save_booking(
                 track_request_id = track_request_id or rec.get("IDPK") or rec.get("BTCTrackIDPK") or rec.get("BTCTrackReqIDPK")
                 sr_no = sr_no or rec.get("BTCTrackCode") or rec.get("BTCTrackReqCode")
 
-        logger.info(f"[B2C] Track request saved | track_id={track_request_id} | sr_no={sr_no}")
+        logger.info(f"[B2C] Track request saved | track_id={track_request_id} | sr_no={sr_no} | attempt={attempt}")
 
-        # ── Step 3: Fetch SR No from FPC15S3 using track_request_id ──────────
+        # ── Step 3: Fetch SR No from FPC15S3 using track_request_id ───────────────
         # FPC15S3 with p13=SERVICEID returns the human-readable SR number.
         # Response: {"Output": {"data": [{"ServiceID": "SR-11025"}]}}
         if track_request_id and not sr_no:
@@ -531,7 +610,7 @@ async def save_booking(
             except Exception as e:
                 logger.warning(f"[B2C] SR No fetch error | error={e}")
 
-        # ── Step 3: Save SS Details (only if sub_sub_service exists) ─────────
+        # ── Step 4: Save SS Details (only if sub_sub_service exists) ─────────────
         if req.sub_sub_service_id and track_request_id:
             logger.info(
                 f"[B2C] Saving SS details | endpoint={ss_url} | "
