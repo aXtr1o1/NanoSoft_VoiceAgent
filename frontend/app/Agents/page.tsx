@@ -463,6 +463,7 @@ function HomeContent() {
   const [statusText, setStatusText] = useState("IDLE");
   const [duration, setDuration] = useState(0);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const [conversationId, setConversationId] = useState("");
   const [userAudioLevel, setUserAudioLevel] = useState(0);
   const [agentAudioLevel, setAgentAudioLevel] = useState(0);
@@ -945,6 +946,13 @@ function HomeContent() {
     conversationIdRef.current = "";
   }, []);
 
+  // Auto-scroll transcript to bottom whenever a new message arrives
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [transcript]);
+
   const isActive = ["active", "agent_speaking", "user_speaking"].includes(status);
 
   const handleOrbClick = () => {
@@ -1150,6 +1158,12 @@ function HomeContent() {
           mask-image: linear-gradient(to bottom, transparent, black 5%, black 95%, transparent);
           box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
           z-index: 50;
+          /* Hide scrollbar across all browsers — auto-scroll still works */
+          scrollbar-width: none;        /* Firefox */
+          -ms-overflow-style: none;     /* IE / Edge */
+        }
+        .transcript-container::-webkit-scrollbar {
+          display: none;                /* Chrome / Safari / Webkit */
         }
         
         /* Mobile Layout for Transcript */
@@ -1488,11 +1502,7 @@ function HomeContent() {
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 20 }}
                   transition={{ duration: 0.4 }}
-                  ref={(el) => {
-                    if (el) {
-                      el.scrollTop = el.scrollHeight;
-                    }
-                  }}
+                  ref={transcriptRef}
                 >
                   {transcript.map((msg) => (
                     <div key={msg.id} className={`transcript-msg ${msg.source}`}>
