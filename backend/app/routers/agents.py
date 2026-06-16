@@ -10,6 +10,8 @@
 #   - update_agent also uses admin_custom_prompt — re-merges on update.
 #   - admin_custom_prompt is stored in DB under system_prompt column
 #     so it can be retrieved and re-merged when updating later.
+#   - ADDED: agent_type branching — routes to b2c_elevenlabs for
+#     service_provider users, complaint path is completely unchanged.
 # ============================================================
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -25,6 +27,11 @@ from services.elevenlabs import (
     create_elevenlabs_agent,
     update_elevenlabs_agent,
     delete_elevenlabs_agent
+)
+# B2C service provider agent — isolated, only used when user.agent_type == "service_provider"
+from services.b2c_elevenlabs import (
+    create_b2c_elevenlabs_agent,
+    update_b2c_elevenlabs_agent,
 )
 from logger import get_logger
 
@@ -77,18 +84,33 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
     logger.info(f"Creating agent | user_id={body.user_id} | name={body.name}")
 
     # ── Validate user ─────────────────────────────────────────────────────────
-    get_user_or_404(body.user_id, db)
+    user = get_user_or_404(body.user_id, db)
 
-    # ── Create on ElevenLabs (prompt builder merges inside this call) ─────────
-    # admin_custom_prompt is passed here — fixed base is merged automatically
-    elevenlabs_agent_id = await create_elevenlabs_agent(
-        name=body.name,
-        admin_custom_prompt=body.admin_custom_prompt,
-        voice_id=body.voice_id,
-        language=body.language,
-        selected_llm=body.selected_llm,
-        knowledge_base_ids=body.knowledge_base_ids
-    )
+    # ── Route to the correct ElevenLabs agent creator based on agent_type ────
+    # "service_provider" → B2C service booking agent (isolated path)
+    # "complaint" or any other → existing FM complaint agent (unchanged)
+    if user.agent_type == "service_provider":
+        logger.info(f"[B2C] Routing to B2C agent creation | user_id={body.user_id}")
+        elevenlabs_agent_id = await create_b2c_elevenlabs_agent(
+            name=body.name,
+            admin_custom_prompt=body.admin_custom_prompt,
+            voice_id=body.voice_id,
+            language=body.language,
+            selected_llm=body.selected_llm,
+            knowledge_base_ids=body.knowledge_base_ids
+        )
+    else:
+        logger.info(f"[COMPLAINT] Routing to FM complaint agent creation | user_id={body.user_id}")
+        # ── Create on ElevenLabs (prompt builder merges inside this call) ─────
+        # admin_custom_prompt is passed here — fixed base is merged automatically
+        elevenlabs_agent_id = await create_elevenlabs_agent(
+            name=body.name,
+            admin_custom_prompt=body.admin_custom_prompt,
+            voice_id=body.voice_id,
+            language=body.language,
+            selected_llm=body.selected_llm,
+            knowledge_base_ids=body.knowledge_base_ids
+        )
 
     logger.info(f"ElevenLabs agent created | elevenlabs_agent_id={elevenlabs_agent_id}")
 
@@ -195,18 +217,32 @@ async def update_agent(
     if body.data_collection_fields is not None:
         agent.data_collection_fields = body.data_collection_fields
 
-    # ── Sync updated agent to ElevenLabs ─────────────────────────────────────
-    # system_prompt column always holds the admin_custom_prompt.
-    # prompt_builder re-merges it with fixed base inside this call.
-    await update_elevenlabs_agent(
-        elevenlabs_agent_id=agent.elevenlabs_agent_id,
-        name=agent.name,
-        admin_custom_prompt=agent.system_prompt,
-        voice_id=agent.voice_id,
-        knowledge_base_ids=body.knowledge_base_ids,
-        language=agent.language,
-        selected_llm=agent.selected_llm
-    )
+    # ── Sync updated agent to ElevenLabs — branch on owner's agent_type ──────
+    owner = db.query(User).filter(User.id == user_id).first()
+    if owner and owner.agent_type == "service_provider":
+        logger.info(f"[B2C] Routing to B2C agent update | agent_id={agent_id}")
+        await update_b2c_elevenlabs_agent(
+            elevenlabs_agent_id=agent.elevenlabs_agent_id,
+            name=agent.name,
+            admin_custom_prompt=agent.system_prompt,
+            voice_id=agent.voice_id,
+            knowledge_base_ids=body.knowledge_base_ids,
+            language=agent.language,
+            selected_llm=agent.selected_llm
+        )
+    else:
+        logger.info(f"[COMPLAINT] Routing to FM complaint agent update | agent_id={agent_id}")
+        # system_prompt column always holds the admin_custom_prompt.
+        # prompt_builder re-merges it with fixed base inside this call.
+        await update_elevenlabs_agent(
+            elevenlabs_agent_id=agent.elevenlabs_agent_id,
+            name=agent.name,
+            admin_custom_prompt=agent.system_prompt,
+            voice_id=agent.voice_id,
+            knowledge_base_ids=body.knowledge_base_ids,
+            language=agent.language,
+            selected_llm=agent.selected_llm
+        )
 
     db.commit()
     db.refresh(agent)

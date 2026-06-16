@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 import uuid
 import httpx
-
+from typing import Tuple
 from models import Ticket, Conversation
 from models.user import User
 from schemas.webhook import (
@@ -360,7 +360,7 @@ async def get_locations_for_user(
     fm_auth_token: str,
     fm_userid_header: str,
     db: Session = None,
-) -> tuple[str, str, str, str]:
+) -> Tuple[str, str, str, str]:
     """
     Calls BOTH FM APIs:
       1. POST /askmeapi/complaintSelect  → buildings, floors, spots
