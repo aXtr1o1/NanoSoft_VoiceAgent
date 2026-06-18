@@ -17,6 +17,7 @@ from schemas.webhook import (
     GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
     GetLocationsRequest,
+    SetListingStateRequest, SetListingStateResponse,
 )
 from services.webhook_service import get_locations_for_user
 from services.webhook_service import (
@@ -27,6 +28,9 @@ from services.webhook_service import (
 from logger import get_logger
 
 logger = get_logger("routers.webhook")
+end_call_signals = {}
+listing_signals = {}
+active_sessions = {}
 
 router = APIRouter(
     prefix="/webhook",
@@ -34,10 +38,6 @@ router = APIRouter(
 )
 
 # ─── In-memory store for end call signals ─────────────────────────────────────
-end_call_signals: dict = {}
-active_sessions: dict = {}  # user_id → conversation_id
-
-
 # ─── Tool 1: Create Ticket ────────────────────────────────────────────────────
 
 @router.post(
@@ -71,24 +71,32 @@ async def webhook_create_ticket(
         missing.append("matched_nature")
 
     if missing:
-        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — forcing model to re-collect")
+        logger.warning(f"[VALIDATION FAILED] Missing fields: {missing} — guiding agent to collect missing info")
+        
+        # Build guiding instructions based on what is missing
+        guidance = []
+        if "nature_of_complaint" in missing or "matched_nature" in missing:
+            guidance.append("Ask the caller to describe the issue they are facing (Step 1).")
+        elif "building" in missing or "locality" in missing:
+            guidance.append("Ask the caller for the building name they are calling from (Step 2).")
+        else:
+            if "caller_name" in missing:
+                guidance.append("Confirm the caller's name by saying: 'Just to confirm, your name is [Name] and email is [Email]. Is that correct?' (Step 3).")
+            if "caller_phone" in missing:
+                guidance.append("Ask the caller for their phone number (Step 4).")
+
+        guidance_text = " ".join(guidance)
+
         return CreateTicketResponse(
             success=False,
             complaint_no=None,
             sla_message="",
             message=(
-                f"CRITICAL ERROR. TICKET REJECTED. Missing: {', '.join(missing)}. "
-                f"You attempted to create a ticket before completing all mandatory steps. "
-                f"You MUST STOP and say to the caller: I apologize, let me start over. "
-                f"Then RESTART the ENTIRE collection from the beginning: "
-                f"STEP 1 — Ask: Which building are you calling from? Read ALL building names from location_context one by one. WAIT for verbal confirmation. "
-                f"STEP 2 — If spots listed under confirmed building, ask for spot. Otherwise skip. "
-                f"STEP 3 — Say EXACTLY: Just to confirm your name is [name] and email is [email]. Is that correct? WAIT for YES. "
-                f"STEP 4 — Say: May I have your phone number? WAIT. Repeat it back. WAIT for YES. "
-                f"STEP 5 — Say: When would you prefer our team to visit? WAIT. "
-                f"STEP 6 — Read full summary. Ask: Shall I go ahead? WAIT for YES. "
-                f"STEP 7 — ONLY then call create_ticket with ALL fields. "
-                f"DO NOT proceed without completing every step in order."
+                f"TICKET NOT CREATED YET. Missing information: {', '.join(missing)}. "
+                f"You called create_ticket prematurely. "
+                f"Do NOT reset the conversation, DO NOT say you need to start over, and DO NOT apologize or say you failed. "
+                f"Simply keep the conversation natural and collect the remaining details. "
+                f"Instruction: {guidance_text}"
             )
         )
 
@@ -175,8 +183,10 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     logger.debug(f"FULL INCOMING BODY: {body.dict()}")
 
     headers = http_request.headers
+    logger.info(f"[IDENTITY] Incoming headers: { {k: v for k, v in headers.items()} }")
+    logger.info(f"[IDENTITY] Incoming body fields: user_id={body.user_id} | userId={body.userId} | user_name={body.user_name} | userName={body.userName}")
     search_id = headers.get("user_id") or body.user_id or body.userId
-    logger.debug(f"DEBUG: Search key for database: {search_id}")
+    logger.info(f"[IDENTITY] Resolved search_id='{search_id}' | source={'header' if headers.get('user_id') else 'body' if (body.user_id or body.userId) else 'NONE — will fallback'}")
 
     resolved_user_id = None
     resolved_name = None
@@ -205,10 +215,11 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
         resolved_name = body.user_name or body.userName or body.username
 
     if not found_in_db:
-        if str(resolved_user_id) == "1" or (resolved_name and resolved_name.lower() == "guest"):
-            logger.debug("Cleaning unknown legacy identity for 8001 compatibility.")
-            resolved_user_id = None
-            resolved_name = "Guest"
+        if not resolved_user_id or str(resolved_user_id) == "1" or str(resolved_user_id).lower() == "none":
+            logger.debug("Enforcing guest user_id='1' for 8001 compatibility.")
+            resolved_user_id = "1"
+        if not resolved_name or resolved_name.lower() == "guest" or resolved_name.lower() == "none":
+            resolved_name = "poc"
 
     normalized_request = ChatToolRequest(
         query=body.query or body.message,
@@ -244,7 +255,7 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     summary="Fetch FM locations and complaint details for a given sub_user_id",
     tags=["Webhook — ElevenLabs Tool Calls"],
 )
-async def webhook_get_locations(request: GetLocationsRequest):
+async def webhook_get_locations(request: GetLocationsRequest, db: Session = Depends(get_db)):
     """
     Called by the frontend BEFORE starting an ElevenLabs session.
 
@@ -252,7 +263,8 @@ async def webhook_get_locations(request: GetLocationsRequest):
       1. Frontend passes sub_user_id from URL param.
       2. Calls POST /askmeapi/complaintSelect → buildings, floors, spots
       3. Calls POST /askmeapi/requestDetails → complaint types, natures, divisions
-      4. Returns combined context string as dynamic variable for the agent.
+      4. Fetches last 3 interaction summaries from local DB.
+      5. Returns combined context string as dynamic variable for the agent.
 
     If sub_user_id is missing or both API calls fail → returns empty location_context
     so the agent falls back to asking the caller for location freely.
@@ -264,24 +276,28 @@ async def webhook_get_locations(request: GetLocationsRequest):
         return {"location_context": ""}
 
     try:
-        location_context = await get_locations_for_user(
+        location_context, user_name, user_email, last_issue = await get_locations_for_user(
             sub_user_id=request.sub_user_id.strip(),
             fm_url=request.fm_url,
             fm_auth_token=request.fm_auth_token,
             fm_userid_header=request.fm_userid_header,
+            db=db
         )
         logger.info(
             f"[TOOL RESULT] get_locations | sub_user_id={request.sub_user_id} | "
-            f"context_length={len(location_context)}"
+            f"context_length={len(location_context)} | user_name={user_name} | user_email={user_email} | last_issue={last_issue}"
         )
-        return {"location_context": location_context}
+        return {
+            "location_context": location_context,
+            "user_name": user_name,
+            "user_email": user_email,
+            "last_issue": last_issue
+        }
 
     except Exception as e:
         logger.error(f"[TOOL ERROR] get_locations failed | sub_user_id={request.sub_user_id} | error={str(e)}")
-        return {"location_context": ""}
+        return {"location_context": "", "user_name": "User", "user_email": "", "last_issue": ""}
     
-# ─── Tool 5: End Conversation ─────────────────────────────────────────────────
-
 # ─── Tool 5: End Conversation ─────────────────────────────────────────────────
 
 @router.post(
@@ -363,3 +379,45 @@ async def get_end_signal(conversation_id: str):
     if should_end:
         logger.info(f"[END SIGNAL] Consumed by frontend | conversation_id={conversation_id}")
     return {"should_end": should_end}
+
+@router.post(
+    "/set-listing-state",
+    response_model=SetListingStateResponse,
+    tags=["Webhook — ElevenLabs Tool Calls"],
+)
+async def webhook_set_listing_state(request: SetListingStateRequest):
+    """
+    Called by the agent before listing buildings.
+    If is_listing is true, it sleeps for 1 second to provide a natural pause.
+    """
+    import asyncio
+    
+    conv_id = request.conversation_id
+    if not conv_id and request.user_id:
+        conv_id = active_sessions.get(request.user_id, "")
+        
+    logger.info(f"[TOOL CALL] set_listing_state | is_listing={request.is_listing} | conversation_id={conv_id}")
+    
+    if request.is_listing:
+        logger.info("[TOOL] Pausing for 2.0 seconds...")
+        if conv_id:
+            listing_signals[conv_id] = True
+        await asyncio.sleep(2.0)
+    else:
+        if conv_id:
+            listing_signals[conv_id] = False
+    
+    return SetListingStateResponse(
+        success=True,
+        message="Listing state updated."
+    )
+
+@router.get("/listing-signal/{conversation_id}", tags=["Webhook — Frontend Polling"])
+async def get_listing_signal(conversation_id: str):
+    """
+    Called by the frontend to see if the agent is currently listing buildings.
+    """
+    is_listing = listing_signals.get(conversation_id, False)
+    # Optional: clear it after read if it's a one-shot signal, 
+    # but here we keep it until set to False by the tool or session ends.
+    return {"is_listing": is_listing}

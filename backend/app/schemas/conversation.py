@@ -8,6 +8,7 @@ class ConversationSave(BaseModel):
     user_id: UUID
     agent_id: str                       # your internal agent ID
     elevenlabs_conversation_id: str
+    sub_user_id: Optional[str] = None
 
 
 class DataCollectionResponse(BaseModel):
@@ -23,6 +24,7 @@ class ConversationResponse(BaseModel):
     user_id: UUID
     agent_id: UUID
     elevenlabs_conversation_id: str
+    sub_user_id: Optional[str] = None
     duration_seconds: int
     started_at: Optional[datetime]
     ended_at: Optional[datetime]

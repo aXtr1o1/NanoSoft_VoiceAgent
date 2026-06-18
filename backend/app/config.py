@@ -28,3 +28,10 @@ KNOWLEDGE_BASE_ID = os.getenv("KNOWLEDGE_BASE_ID", "")
 # Default assumes port 8001 locally, but override with CHAT_BRIDGE_URL env var for production/ngrok
 CHAT_BRIDGE_URL = os.getenv("CHAT_BRIDGE_URL", "http://localhost:8001/chat")
 CHAT_BRIDGE_TIMEOUT_SECONDS = float(os.getenv("CHAT_BRIDGE_TIMEOUT_SECONDS", "25"))
+
+# ── B2C Service Provider Agent — timeout only ─────────────────────────────────
+# The B2C API base URL is NOT hardcoded here.
+# Each service_provider tenant stores their own B2C URL in users.base_url
+# (the same field complaint users use for their FM URL).
+# This enables true multi-tenant: different tenants can point to different B2C APIs.
+B2C_TIMEOUT_SECONDS = float(os.getenv("B2C_TIMEOUT_SECONDS", "30"))

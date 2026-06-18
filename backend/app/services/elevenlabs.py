@@ -67,6 +67,10 @@ TOOLS = [
                     "type": "string",
                     "dynamic_variable": "user_id"
                 },
+                "sub_user_id": {
+                    "type": "string",
+                    "dynamic_variable": "sub_user_id"
+                },
                 "caller_name": {
                     "type": "string",
                     "description": "The exact name spoken by the caller."
@@ -111,21 +115,29 @@ TOOLS = [
                     "type": "string",
                     "description": "EXACT ComplaintNatureName from NATURE OF COMPLAINTS in location_context that best matches caller description. Never pass null or empty."
                 },
+                "nature_code": {
+                    "type": "string",
+                    "description": "EXACT Nature Code from NATURE OF COMPLAINTS in location_context. Never pass null or empty."
+                },
                 "issue_type": {
                     "type": "string",
-                    "description": "EXACT DivisionName from RAG match in location_context e.g. Plumbing System."
+                    "description": "EXACT DivisionName from RAG match in location_context."
                 },
                 "complaint_type": {
                     "type": "string",
-                    "description": "EXACT CCMComplaintTypeName from RAG match e.g. Corrective Maintenance."
+                    "description": "EXACT CCMComplaintTypeName from RAG match."
                 },
                 "division": {
                     "type": "string",
-                    "description": "EXACT DivisionCode from RAG match e.g. PLM."
+                    "description": "EXACT DivisionCode from RAG match."
                 },
                 "priority": {
                     "type": "string",
-                    "description": "EXACT PriorityName from RAG match e.g. P2 High."
+                    "description": "EXACT PriorityName from RAG match."
+                },
+                "force_create": {
+                    "type": "boolean",
+                    "description": "Set to true ONLY if user explicitly confirmed they want a new ticket despite already having an open ticket for the same issue. Default is false."
                 }
             },
             "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
@@ -140,7 +152,7 @@ TOOLS = [
             "properties": {
                 "ticket_id": {
                     "type": "string",
-                    "description": "The complaint number provided by the caller e.g. AQM-191539-B3D9."
+                    "description": "The exact complaint number provided by the caller."
                 }
             },
             "required": ["ticket_id"]
@@ -148,7 +160,7 @@ TOOLS = [
     },
     {
         "name": "Query",
-        "description": "Use for knowledge questions about assets, PPM, BDM, work orders etc.",
+        "description": "Use for knowledge questions about assets, PPM, BDM, Facility Audit (FA), Schedule Based (SB), work orders etc.",
         "url": f"{BACKEND_URL}/webhook/chat",
         "schema": {
             "type": "object",
@@ -157,20 +169,24 @@ TOOLS = [
                     "type": "string",
                     "description": "The caller's exact question."
                 },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "user_id"
+                },
+                "sub_user_id": {
+                    "type": "string",
+                    "dynamic_variable": "sub_user_id"
+                },
                 "user_name": {
                     "type": "string",
                     "dynamic_variable": "client_name"
-                },
-                "user_id": {
-                    "type": "string",
-                    "dynamic_variable": "client_id"
                 },
                 "session_id": {
                     "type": "string",
                     "dynamic_variable": "conversation_id"
                 }
             },
-            "required": ["query", "user_name", "user_id", "session_id"]
+            "required": ["query"]
         }
     },
     {
@@ -194,6 +210,29 @@ TOOLS = [
                 }
             },
             "required": ["reason"]
+        }
+    },
+    {
+        "name": "set_listing_state",
+        "description": "Call this tool before starting to list building options. It provides a natural pause.",
+        "url": f"{BACKEND_URL}/webhook/set-listing-state",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "is_listing": {
+                    "type": "boolean",
+                    "description": "Set to true when you are about to list buildings."
+                },
+                "conversation_id": {
+                    "type": "string",
+                    "dynamic_variable": "conversation_id"
+                },
+                "user_id": {
+                    "type": "string",
+                    "dynamic_variable": "user_id"
+                }
+            },
+            "required": ["is_listing"]
         }
     }
 ]
@@ -299,7 +338,7 @@ async def create_elevenlabs_agent(
     logger.info(f"Creating ElevenLabs agent | name={name} | voice_id={voice_id}")
 
     # ── Step 1: Merge prompts ─────────────────────────────────────────────────
-    merged_prompt = build_merged_prompt(admin_custom_prompt)
+    merged_prompt = build_merged_prompt(admin_custom_prompt, agent_name=name)
     logger.debug(f"Merged prompt length: {len(merged_prompt)} chars")
 
     # ── Step 1b: Load agent config ────────────────────────────────────────────
@@ -336,15 +375,20 @@ async def create_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant.",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
                         "user_id": "",
+                        "sub_user_id": "",
                         "conversation_id": "",
                         "location_context": "",
-                        "agent_name": ""
+                        "agent_name": "",
+                        "last_issue": "",
+                        "history_greeting": "",
+                        "caller_email": ""
                     }
                 }
             },
@@ -354,7 +398,7 @@ async def create_elevenlabs_agent(
             },
             "turn": {
                 "turn_timeout": 5,
-                "silence_end_call_timeout": 10
+                "silence_end_call_timeout": 90
             }
         },
         "platform_settings": {
@@ -414,7 +458,7 @@ async def update_elevenlabs_agent(
     """Updates an existing ElevenLabs agent. Re-merges prompt and re-creates tools."""
     logger.info(f"Updating ElevenLabs agent | elevenlabs_agent_id={elevenlabs_agent_id}")
 
-    merged_prompt = build_merged_prompt(admin_custom_prompt)
+    merged_prompt = build_merged_prompt(admin_custom_prompt, agent_name=name)
 
     from services.agent_config import get_agent_config
     agent_config = await get_agent_config()
@@ -441,13 +485,19 @@ async def update_elevenlabs_agent(
                         if knowledge_base_ids else {}
                     )
                 },
+                "first_message": f"Hello {{{{client_name}}}}! I'm {name}, your facility helpdesk assistant.",
                 "language": language or "en",
                 "dynamic_variables": {
                     "dynamic_variable_placeholders": {
                         "client_name": "",
                         "client_id": "",
                         "conversation_id": "",
-                        "agent_name": ""
+                        "user_id": "",
+                        "sub_user_id": "",
+                        "agent_name": "",
+                        "last_issue": "",
+                        "history_greeting": "",
+                        "caller_email": ""
                     }
                 }
             },
@@ -457,7 +507,7 @@ async def update_elevenlabs_agent(
             },
             "turn": {
                 "turn_timeout": 5,
-                "silence_end_call_timeout": 10
+                "silence_end_call_timeout": 90
             }
         },
         "platform_settings": {

@@ -893,7 +893,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <div style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.5, color: "var(--muted)", marginBottom: 8 }}>
                     Name: <span style={{ fontWeight: 600, color: "var(--fg)" }}>{activeKnowledgeBase.name}</span>
                   </div>
-
                   <KBMetaPreview meta={activeKnowledgeBase.kb_metadata} />
                 </div>
               </div>

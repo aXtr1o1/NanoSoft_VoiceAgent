@@ -61,10 +61,11 @@ async def save_conversation(body: ConversationSave, db: Session = Depends(get_db
         raise HTTPException(status_code=400, detail="Conversation already saved.")
 
     conversation = await save_conversation_to_db(
-    db=db,
-    user_id=body.user_id,
-    agent_id=agent.id,
-    elevenlabs_conversation_id=body.elevenlabs_conversation_id
+        db=db,
+        user_id=body.user_id,
+        agent_id=agent.id,
+        elevenlabs_conversation_id=body.elevenlabs_conversation_id,
+        sub_user_id=body.sub_user_id
     )
 
     logger.info(f"Conversation saved | conversation_id={conversation.id}")
