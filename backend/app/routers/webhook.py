@@ -14,16 +14,16 @@ from database import get_db
 from models.user import User
 from schemas.webhook import (
     CreateTicketRequest, CreateTicketResponse,
-    GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
     GetLocationsRequest,
     SetListingStateRequest, SetListingStateResponse,
+    ClientTicketStatusRequest, ClientTicketStatusResponse,
 )
 from services.webhook_service import get_locations_for_user
 from services.webhook_service import (
     create_ticket,
-    get_ticket_status,
     run_chat_bridge,
+    check_client_ticket_status,
 )
 from logger import get_logger
 
@@ -139,20 +139,65 @@ async def webhook_create_ticket(
         raise HTTPException(status_code=500, detail=f"Failed to create ticket: {str(e)}")
 
 
-# ─── Tool 2: Get Ticket Status — by ticket_id (ComplaintNo) ──────────────────
+# ─── Tool 2: Get Ticket Status — calls client's FM /getWOHistory endpoint ─────
 
 @router.post(
     "/get-ticket-status",
-    response_model=GetTicketStatusResponse,
+    response_model=ClientTicketStatusResponse,
+    summary="Fetch work order history from client's FM system by complaint number",
 )
 async def webhook_get_ticket_status(
-    request: GetTicketStatusRequest,
-    db: Session = Depends(get_db)
+    request: ClientTicketStatusRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
 ):
-    logger.info(f"[TOOL CALL] get_ticket_status | ticket_id={request.ticket_id}")
+    """
+    Accepts complaint_no (or ticket_id) and fetches the work order history
+    from the client's FM system via POST /askmeapi/getWOHistory.
+
+    Request body:  { "ticket_id": "<complaint number>" }
+    Returns:       found, summary (voice-ready sentence), and individual fields.
+
+    Credentials (base_url, jwt_token, userid) are resolved from the User
+    record in the DB — same pattern as /create-ticket.
+    """
+    complaint_no = request.get_complaint_no()
+    logger.info(f"[TOOL CALL] get_ticket_status | complaint_no={complaint_no}")
+
+    # ── Resolve User from header (user_id sent by ElevenLabs as dynamic variable) ──
+    user_id_header = (
+        http_request.headers.get("user_id") or
+        http_request.headers.get("x-user-id") or
+        request.user_id or
+        None
+    )
+    user = None
+
+    if user_id_header:
+        try:
+            user_uuid = UUID(user_id_header)
+            user = db.query(User).filter(User.id == user_uuid).first()
+        except Exception:
+            user = db.query(User).filter(User.client_id == user_id_header).first()
+
+    if not user:
+        logger.warning(f"[TOOL] User not found by header — trying fallback (complaint agent) | header={user_id_header}")
+        user = db.query(User).filter(User.agent_type == "complaint").first()
+
+    if not user:
+        logger.error("[TOOL] No user found in DB — cannot fetch FM credentials")
+        raise HTTPException(status_code=404, detail="User not found. Cannot fetch ticket status.")
+
+    if not user.base_url or not user.jwt_token:
+        logger.error(f"[TOOL] User has no FM credentials | user_id={user.id}")
+        raise HTTPException(status_code=400, detail="FM credentials not configured for this user.")
+
     try:
-        result = get_ticket_status(request, db)
-        logger.info(f"[TOOL RESULT] found={result.found} | status={result.status}")
+        result = await check_client_ticket_status(request, user)
+        logger.info(
+            f"[TOOL RESULT] get_ticket_status | "
+            f"complaint_no={complaint_no} | found={result.found}"
+        )
         return result
     except Exception as e:
         logger.error(f"[TOOL ERROR] get_ticket_status failed | error={str(e)}")

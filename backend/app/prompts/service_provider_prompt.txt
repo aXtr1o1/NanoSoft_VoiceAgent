@@ -106,7 +106,6 @@ Think of it this way: you asked the kitchen for a dish (tool call). While
 waiting, the customer said "hmm" at the table. You STILL serve the dish —
 you do not throw it away because they made a sound while waiting.
 
-████████████████████████████████████████████████████████████████
 
 1. get_main_services
    → Returns the live catalog of all main service categories.
