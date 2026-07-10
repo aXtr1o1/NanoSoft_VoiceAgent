@@ -702,13 +702,13 @@ async def check_client_ticket_status(
 
         # ── data is a list of lists: [[{...}]] ───────────────────────────────
         outer = output.get("data", [])
-        record = None
-        if outer and isinstance(outer[0], list) and outer[0]:
-            record = outer[0][0]
-        elif outer and isinstance(outer[0], dict):
-            record = outer[0]
+        records = []
+        if outer and isinstance(outer[0], list):
+            records = outer[0]
+        elif outer and isinstance(outer, list):
+            records = outer
 
-        if not record:
+        if not records or not isinstance(records, list) or len(records) == 0:
             logger.warning(f"[CLIENT TICKET STATUS] Empty data | complaint_no={complaint_no}")
             return ClientTicketStatusResponse(
                 found=False,
@@ -718,51 +718,42 @@ async def check_client_ticket_status(
                 ),
             )
 
-        # ── Extract key fields ────────────────────────────────────────────────
-        stage       = (record.get("CCMStageIName") or "").strip()
-        nature      = (record.get("ComplaintNatureName") or "").strip().title()
-        priority    = (record.get("PriorityName") or "").strip()
-        building    = (record.get("BuildingName") or "").strip()
-        locality    = (record.get("LocalityName") or "").strip()
-        division    = (record.get("DivisionName") or "").strip()
-        date_raised = (record.get("ComplainedDateTime") or "").strip()
-        sla_end     = (record.get("SLACCMEndDateTime") or "").strip()
-        technician  = (
-            (record.get("ExecutionTechName") or "").strip()
-            or (record.get("AnalysisTechName") or "").strip()
-        )
+        # Get the latest record (sort by OrderNo just to be safe)
+        try:
+            records_sorted = sorted(records, key=lambda x: int(x.get("OrderNo", 0)))
+            latest_record = records_sorted[-1]
+        except Exception:
+            latest_record = records[-1]
 
-        # ── Build location string ─────────────────────────────────────────────
-        location_parts = [p for p in [building, locality] if p]
-        location_str   = " in " + ", ".join(location_parts) if location_parts else ""
+        # ── HTML → plain text helper (so voice agent speaks cleanly) ──────────────
+        import re
+        def strip_html(html: str) -> str:
+            if not html: return ""
+            text = re.sub(r"<[^>]+>", " ", html)          # remove every <tag>
+            text = re.sub(r"\s+", " ", text).strip()       # collapse whitespace
+            return text
+
+        # ── Extract key fields from the new format ────────────────────────────
+        stage       = (latest_record.get("CCMStage") or "").strip()
+        date_raised = (latest_record.get("CCMDateTime") or "").strip()
+        activity    = strip_html(latest_record.get("CCMActivity") or "")
 
         # ── Build voice-ready summary ─────────────────────────────────────────
         parts = []
         parts.append(
-            f"Your complaint number {complaint_no}"
-            + (f" for {nature}" if nature else "")
-            + location_str
-            + " is currently in stage: "
-            + (f"{stage}." if stage else "unknown.")
+            f"Your complaint number {complaint_no} "
+            f"is currently in stage: {stage if stage else 'unknown'}."
         )
         if date_raised:
-            parts.append(f"It was raised on {date_raised}.")
-        if priority:
-            parts.append(f"Priority is {priority}.")
-        if division:
-            parts.append(f"Service division: {division}.")
-        if technician:
-            parts.append(f"Assigned technician: {technician}.")
-        else:
-            parts.append("No technician has been assigned yet.")
-        if sla_end:
-            parts.append(f"Expected resolution date: {sla_end}.")
+            parts.append(f"The latest update was on {date_raised}.")
+        if activity:
+            parts.append(f"Details: {activity}.")
 
         summary = " ".join(parts)
 
         logger.info(
             f"[CLIENT TICKET STATUS] Success | complaint_no={complaint_no} | "
-            f"stage={stage} | priority={priority}"
+            f"stage={stage}"
         )
 
         return ClientTicketStatusResponse(
@@ -770,14 +761,7 @@ async def check_client_ticket_status(
             complaint_no=complaint_no,
             summary=summary,
             stage=stage or None,
-            nature=nature or None,
-            priority=priority or None,
-            building=building or None,
-            locality=locality or None,
-            division=division or None,
             date_raised=date_raised or None,
-            technician=technician or None,
-            sla_end=sla_end or None,
         )
 
     except httpx.RequestError as e:
