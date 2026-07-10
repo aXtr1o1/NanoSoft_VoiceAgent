@@ -133,4 +133,36 @@ class SetListingStateRequest(BaseModel):
 
 class SetListingStateResponse(BaseModel):
     success: bool
-    message: str
+    message: str
+
+
+# ─── client_ticket_status — real call to /askmeapi/getWOHistory ──────────────
+
+class ClientTicketStatusRequest(BaseModel):
+    # Accepts both field names — agent may send either
+    ticket_id: Optional[str] = None        # legacy field name (agent was already using this)
+    complaint_no: Optional[str] = None     # new field name for direct use
+    # Optional: user_id passed from agent dynamic variable for credential lookup
+    user_id: Optional[str] = None
+
+    def get_complaint_no(self) -> str:
+        """Returns whichever complaint number field was provided."""
+        return (self.complaint_no or self.ticket_id or "").strip()
+
+
+class ClientTicketStatusResponse(BaseModel):
+    found: bool
+    complaint_no: Optional[str] = None
+    # Voice-ready summary — agent reads this directly to the caller
+    summary: str
+    # Individual fields for any structured use
+    stage: Optional[str] = None
+    nature: Optional[str] = None
+    priority: Optional[str] = None
+    building: Optional[str] = None
+    locality: Optional[str] = None
+    division: Optional[str] = None
+    date_raised: Optional[str] = None
+    technician: Optional[str] = None
+    sla_end: Optional[str] = None
+

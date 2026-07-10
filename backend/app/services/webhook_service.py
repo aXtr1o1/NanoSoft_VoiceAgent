@@ -17,6 +17,7 @@ from schemas.webhook import (
     CreateTicketRequest, CreateTicketResponse,
     GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
+    ClientTicketStatusRequest, ClientTicketStatusResponse,
 )
 from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
 from logger import get_logger
@@ -639,3 +640,152 @@ def _build_history_context(conversations: list) -> str:
         lines.append("")
         
     return "\n".join(lines).strip()
+
+
+# ─── Real: Check Client Ticket Status via POST /askmeapi/getWOHistory ────────
+# Fetches work order history from the client's FM system using the complaint
+# number. Credentials (base_url, jwt_token, user_id_header) come from the User
+# record resolved in the router — same pattern as create_ticket.
+
+async def check_client_ticket_status(
+    request: ClientTicketStatusRequest,
+    user: User,
+) -> ClientTicketStatusResponse:
+    complaint_no = request.get_complaint_no()
+    logger.info(
+        f"[CLIENT TICKET STATUS] Fetching getWOHistory | "
+        f"complaint_no={complaint_no} | base_url={user.base_url}"
+    )
+
+    # ── Build FM API request ──────────────────────────────────────────────────
+    url = f"{user.base_url.rstrip('/')}/getWOHistory"
+    headers = {
+        "Content-Type": "application/json",
+        "accept": "*/*",
+        "x-auth": user.jwt_token or "",
+        "userid": str(user.user_id_header or ""),
+    }
+    payload = {"complaintNo": complaint_no}
+
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
+            res = await client.post(url, json=payload, headers=headers)
+
+        logger.info(f"[CLIENT TICKET STATUS] FM response status={res.status_code}")
+
+        # ── Non-200 HTTP response ─────────────────────────────────────────────
+        if res.status_code != 200:
+            logger.error(f"[CLIENT TICKET STATUS] Non-200 HTTP | status={res.status_code}")
+            return ClientTicketStatusResponse(
+                found=False,
+                summary=(
+                    f"I was unable to retrieve the status for complaint number {complaint_no} "
+                    f"at this moment. Please try again shortly."
+                ),
+            )
+
+        body = res.json()
+        output = body.get("Output", {})
+        status_block = output.get("status", {})
+        code = str(status_block.get("code", ""))
+
+        # ── FM-level error ────────────────────────────────────────────────────
+        if code != "200":
+            logger.warning(f"[CLIENT TICKET STATUS] FM returned code={code}")
+            return ClientTicketStatusResponse(
+                found=False,
+                summary=(
+                    f"The system returned an error for complaint number {complaint_no}. "
+                    f"Please verify the complaint number and try again."
+                ),
+            )
+
+        # ── data is a list of lists: [[{...}]] ───────────────────────────────
+        outer = output.get("data", [])
+        record = None
+        if outer and isinstance(outer[0], list) and outer[0]:
+            record = outer[0][0]
+        elif outer and isinstance(outer[0], dict):
+            record = outer[0]
+
+        if not record:
+            logger.warning(f"[CLIENT TICKET STATUS] Empty data | complaint_no={complaint_no}")
+            return ClientTicketStatusResponse(
+                found=False,
+                summary=(
+                    f"No record was found for complaint number {complaint_no}. "
+                    f"Please check the number and try again."
+                ),
+            )
+
+        # ── Extract key fields ────────────────────────────────────────────────
+        stage       = (record.get("CCMStageIName") or "").strip()
+        nature      = (record.get("ComplaintNatureName") or "").strip().title()
+        priority    = (record.get("PriorityName") or "").strip()
+        building    = (record.get("BuildingName") or "").strip()
+        locality    = (record.get("LocalityName") or "").strip()
+        division    = (record.get("DivisionName") or "").strip()
+        date_raised = (record.get("ComplainedDateTime") or "").strip()
+        sla_end     = (record.get("SLACCMEndDateTime") or "").strip()
+        technician  = (
+            (record.get("ExecutionTechName") or "").strip()
+            or (record.get("AnalysisTechName") or "").strip()
+        )
+
+        # ── Build location string ─────────────────────────────────────────────
+        location_parts = [p for p in [building, locality] if p]
+        location_str   = " in " + ", ".join(location_parts) if location_parts else ""
+
+        # ── Build voice-ready summary ─────────────────────────────────────────
+        parts = []
+        parts.append(
+            f"Your complaint number {complaint_no}"
+            + (f" for {nature}" if nature else "")
+            + location_str
+            + " is currently in stage: "
+            + (f"{stage}." if stage else "unknown.")
+        )
+        if date_raised:
+            parts.append(f"It was raised on {date_raised}.")
+        if priority:
+            parts.append(f"Priority is {priority}.")
+        if division:
+            parts.append(f"Service division: {division}.")
+        if technician:
+            parts.append(f"Assigned technician: {technician}.")
+        else:
+            parts.append("No technician has been assigned yet.")
+        if sla_end:
+            parts.append(f"Expected resolution date: {sla_end}.")
+
+        summary = " ".join(parts)
+
+        logger.info(
+            f"[CLIENT TICKET STATUS] Success | complaint_no={complaint_no} | "
+            f"stage={stage} | priority={priority}"
+        )
+
+        return ClientTicketStatusResponse(
+            found=True,
+            complaint_no=complaint_no,
+            summary=summary,
+            stage=stage or None,
+            nature=nature or None,
+            priority=priority or None,
+            building=building or None,
+            locality=locality or None,
+            division=division or None,
+            date_raised=date_raised or None,
+            technician=technician or None,
+            sla_end=sla_end or None,
+        )
+
+    except httpx.RequestError as e:
+        logger.error(f"[CLIENT TICKET STATUS] HTTP request failed | error={str(e)}")
+        return ClientTicketStatusResponse(
+            found=False,
+            summary=(
+                f"I was unable to connect to the system to check complaint number {complaint_no}. "
+                f"Please try again in a moment."
+            ),
+        )
