@@ -7,55 +7,81 @@
 :root {
   color-scheme: dark;
 
-  --bg: #0a0a0a;
-  --bg-rgb: 10, 10, 10;
-  --fg: #ffffff;
+  --bg: #09090b;
+  --bg-rgb: 9, 9, 11;
+  --fg: #fafafa;
 
-  --muted: rgba(255, 255, 255, 0.72);
-  --muted-2: rgba(255, 255, 255, 0.48);
+  --muted: rgba(255, 255, 255, 0.64);
+  --muted-2: rgba(255, 255, 255, 0.42);
 
-  --surface: rgba(255, 255, 255, 0.03);
-  --surface-2: rgba(255, 255, 255, 0.06);
-  --border: rgba(255, 255, 255, 0.10);
-  --border-2: rgba(255, 255, 255, 0.16);
+  --surface: #111114;
+  --surface-2: #18181c;
+  --popover-bg: #141418;
+  --drawer-bg: #0d1114;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
 
-  --shadow: 0 18px 46px rgba(0, 0, 0, 0.70);
+  --btn-primary-bg: #ffffff;
+  --btn-primary-fg: #09090b;
+
+  --status-green: #4ade80;
+  --status-amber: #fbbf24;
+  --status-red: #f87171;
+  --status-cyan: #06b6d4;
+
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
   --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.55);
 
   --ring: 0 0 0 4px rgba(255, 255, 255, 0.14);
 
-  --radius: 14px;
-  --radius-sm: 10px;
+  --radius: 12px;
+  --radius-sm: 9px;
 }
 
 html.theme-light {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-rgb: 255, 255, 255;
-  --fg: #0a0a0a;
-  --muted: rgba(10, 10, 10, 0.65);
-  --muted-2: rgba(10, 10, 10, 0.42);
-  --surface: rgba(10, 10, 10, 0.02);
-  --surface-2: rgba(10, 10, 10, 0.035);
-  --border: rgba(10, 10, 10, 0.10);
-  --border-2: rgba(10, 10, 10, 0.14);
-  --shadow: 0 12px 34px rgba(0, 0, 0, 0.10);
-  --shadow-sm: 0 6px 18px rgba(0, 0, 0, 0.08);
-  --ring: 0 0 0 4px rgba(10, 10, 10, 0.10);
+  --bg: #f4f4f5;
+  --bg-rgb: 244, 244, 245;
+  --fg: #09090b;
+  --muted: #52525b;
+  --muted-2: #71717a;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --popover-bg: #ffffff;
+  --drawer-bg: #ffffff;
+  --border: #e4e4e7;
+  --border-2: #d4d4d8;
+  --btn-primary-bg: #09090b;
+  --btn-primary-fg: #ffffff;
+  --status-green: #16a34a;
+  --status-amber: #d97706;
+  --status-red: #dc2626;
+  --status-cyan: #0891b2;
+  --shadow: 0 12px 32px rgba(9, 9, 11, 0.08);
+  --shadow-sm: 0 1px 3px rgba(9, 9, 11, 0.05);
+  --ring: 0 0 0 3px rgba(9, 9, 11, 0.08);
 }
 
 /* theme-dark just reinforces the :root defaults for explicit class usage */
 html.theme-dark {
   color-scheme: dark;
-  --bg: #0a0a0a;
-  --fg: #ffffff;
-  --muted: rgba(255, 255, 255, 0.72);
-  --muted-2: rgba(255, 255, 255, 0.48);
-  --surface: rgba(255, 255, 255, 0.03);
-  --surface-2: rgba(255, 255, 255, 0.06);
-  --border: rgba(255, 255, 255, 0.10);
-  --border-2: rgba(255, 255, 255, 0.16);
-  --shadow: 0 18px 46px rgba(0, 0, 0, 0.70);
+  --bg: #09090b;
+  --fg: #fafafa;
+  --muted: rgba(255, 255, 255, 0.64);
+  --muted-2: rgba(255, 255, 255, 0.42);
+  --surface: #111114;
+  --surface-2: #18181c;
+  --popover-bg: #141418;
+  --drawer-bg: #0d1114;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  --btn-primary-bg: #ffffff;
+  --btn-primary-fg: #09090b;
+  --status-green: #4ade80;
+  --status-amber: #fbbf24;
+  --status-red: #f87171;
+  --status-cyan: #06b6d4;
+  --shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
   --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.55);
   --ring: 0 0 0 4px rgba(255, 255, 255, 0.14);
 }
@@ -81,9 +107,10 @@ body {
 body {
   background: var(--bg);
   color: var(--fg);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, "Noto Sans", "Helvetica Neue",
-    sans-serif;
-  letter-spacing: -0.01em;
+  font-family: var(--font-geist), "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -126,15 +153,14 @@ html.theme-light .grid-bg::before {
 }
 
 .NanoSoft-sidebar {
-  width: 280px;
-  padding: 18px;
-  background: rgba(255, 255, 255, 0.03);
+  width: 244px;
+  padding: 16px 14px;
+  background: #0c0c0e;
   border-right: 1px solid var(--border);
-  backdrop-filter: blur(14px);
 }
 
 html.theme-light .NanoSoft-sidebar {
-  background: rgba(255, 255, 255, 0.72);
+  background: #ffffff;
 }
 
 .sidebar-top {
@@ -218,9 +244,11 @@ html.theme-light .NanoSoft-sidebar {
 
 .NanoSoft-main {
   flex: 1;
+  min-width: 0;
   padding: 26px 28px;
   height: 100vh;
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
@@ -277,7 +305,7 @@ html.theme-light .NanoSoft-main {
 /* -------------------------------------------------------------------------- */
 
 .panel {
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
@@ -285,7 +313,7 @@ html.theme-light .NanoSoft-main {
 }
 
 html.theme-light .panel {
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .panel.large {
@@ -310,8 +338,12 @@ html.theme-light .panel {
 
 .form-row label {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--fg);
+}
+
+table th {
+  font-weight: 500;
 }
 
 input,
@@ -331,6 +363,25 @@ textarea {
 /* Force the native OS dropdown popup to render in dark mode */
 select {
   color-scheme: dark;
+}
+
+select.toolbar-select,
+.toolbar-select {
+  width: auto !important;
+  min-width: max-content !important;
+  max-width: none !important;
+  padding: 8px 30px 8px 12px !important;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.toolbar-search {
+  width: auto !important;
+  flex: 1 1 260px;
 }
 
 html.theme-light input,
@@ -394,6 +445,7 @@ textarea {
 
 button {
   font-family: inherit;
+  font-weight: 600;
 }
 
 .call-Agent,
@@ -405,7 +457,7 @@ button {
   background: rgba(255, 255, 255, 0.06);
   color: var(--fg);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
@@ -486,4 +538,48 @@ html.theme-light a:hover {
   /* IE and Edge */
   scrollbar-width: none !important;
   /* Firefox */
+}
+
+/* -------------------------------------------------------------------------- */
+/* Premium SaaS Polish (Dark & Light)                                         */
+/* -------------------------------------------------------------------------- */
+
+table,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.saas-row {
+  transition: background 140ms ease;
+}
+
+.saas-row:hover {
+  background: var(--surface-2);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--border-2);
+  outline-offset: 2px;
+}
+
+@keyframes saasShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.saas-skeleton {
+  border-radius: 7px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 25%,
+    var(--border) 50%,
+    var(--surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: saasShimmer 1.4s ease-in-out infinite;
 }

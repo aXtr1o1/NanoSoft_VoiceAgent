@@ -21,7 +21,9 @@ DATABASE_URL = f"postgresql://{PG_USER}:{quote_plus(PG_PASSWORD)}@{PG_HOST}:{PG_
 
 # ── Nano AI additions ──────────────────────────────────────────────────────────
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
-KNOWLEDGE_BASE_ID = os.getenv("KNOWLEDGE_BASE_ID", "")
+SMARTFM_BASE_URL_TEMPLATE = (os.getenv("SMARTFM_BASE_URL_TEMPLATE") or "").strip()
+SMARTFM_LOGIN_USERNAME = (os.getenv("SMARTFM_LOGIN_USERNAME") or "").strip()
+SMARTFM_LOGIN_PASSWORD = (os.getenv("SMARTFM_LOGIN_PASSWORD") or "").strip()
 
 # Chat backend bridge — point to external /chat HTTP endpoint
 # IMPORTANT: This is a SEPARATE backend on a different port, NOT the main BACKEND_URL
@@ -35,3 +37,14 @@ CHAT_BRIDGE_TIMEOUT_SECONDS = float(os.getenv("CHAT_BRIDGE_TIMEOUT_SECONDS", "25
 # (the same field complaint users use for their FM URL).
 # This enables true multi-tenant: different tenants can point to different B2C APIs.
 B2C_TIMEOUT_SECONDS = float(os.getenv("B2C_TIMEOUT_SECONDS", "30"))
+
+# ── Credit Billing Configuration (loaded strictly from .env) ─────────────────
+def _parse_optional_float(env_name: str):
+    raw = (os.getenv(env_name) or "").strip()
+    if not raw:
+        return None
+    return float(raw)
+
+USD_TO_INR_RATE = _parse_optional_float("USD_TO_INR_RATE")
+CREDIT_MARGIN_PERCENT = _parse_optional_float("CREDIT_MARGIN_PERCENT")
+CREDIT_VALUE_INR = _parse_optional_float("CREDIT_VALUE_INR")

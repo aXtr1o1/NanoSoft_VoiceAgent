@@ -9,6 +9,7 @@
 import asyncio
 from typing import List, Optional
 
+import re
 import httpx
 from fastapi import HTTPException
 from config import (
@@ -85,7 +86,7 @@ TOOLS = [
                 },
                 "preferred_date": {
                     "type": "string",
-                    "description": "Preferred visit date/time as spoken by caller e.g. tomorrow morning."
+                    "description": "Preferred visit date and time in ISO 8601 format (YYYY-MM-DDTHH:MM:SS), resolved from {{today_date}} ({{today_day}}). Use 09:00:00 for morning, 14:00:00 for afternoon, 18:00:00 for evening."
                 },
                 "conversation_id": {
                     "type": "string",
@@ -113,34 +114,45 @@ TOOLS = [
                 },
                 "matched_nature": {
                     "type": "string",
-                    "description": "EXACT ComplaintNatureName from NATURE OF COMPLAINTS in location_context that best matches caller description. Never pass null or empty."
+                    "description": "Exact heading name from the selected block under NATURE OF COMPLAINTS in location_context. Never pass null or empty."
                 },
                 "nature_code": {
                     "type": "string",
-                    "description": "EXACT Nature Code from NATURE OF COMPLAINTS in location_context. Never pass null or empty."
+                    "description": "Exact 'Nature Code' value from the same selected NATURE OF COMPLAINTS block in location_context (pass '-' if written as '-')."
                 },
                 "issue_type": {
                     "type": "string",
-                    "description": "EXACT DivisionName from RAG match in location_context."
+                    "description": "Exact 'Issue Type' value from the same selected NATURE OF COMPLAINTS block in location_context (pass '-' if written as '-'). Maps to ServiceType."
                 },
                 "complaint_type": {
                     "type": "string",
-                    "description": "EXACT CCMComplaintTypeName from RAG match."
+                    "description": "Exact 'Complaint Type' value from the same selected NATURE OF COMPLAINTS block in location_context (pass '-' if written as '-')."
                 },
                 "division": {
                     "type": "string",
-                    "description": "EXACT DivisionCode from RAG match."
+                    "description": "Exact 'Division' value from the same selected NATURE OF COMPLAINTS block in location_context (pass '-' if written as '-')."
                 },
                 "priority": {
                     "type": "string",
-                    "description": "EXACT PriorityName from RAG match."
+                    "description": "Exact 'Priority' value from the same selected NATURE OF COMPLAINTS block in location_context (pass '-' if written as '-')."
                 },
                 "force_create": {
                     "type": "boolean",
                     "description": "Set to true ONLY if user explicitly confirmed they want a new ticket despite already having an open ticket for the same issue. Default is false."
                 }
             },
-            "required": ["caller_name", "caller_phone", "building", "locality", "nature_of_complaint", "matched_nature"]
+            "required": [
+                "caller_name",
+                "caller_phone",
+                "building",
+                "locality",
+                "nature_of_complaint",
+                "matched_nature",
+                "issue_type",
+                "complaint_type",
+                "division",
+                "priority"
+            ]
         }
     },
     {
@@ -388,17 +400,28 @@ async def create_elevenlabs_agent(
                         "agent_name": "",
                         "last_issue": "",
                         "history_greeting": "",
-                        "caller_email": ""
+                        "caller_email": "",
+                        "today_date": "",
+                        "today_day": ""
                     }
                 }
+            },
+            "asr": {
+                "quality": "high"
             },
             "tts": {
                 "voice_id": voice_id,
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             },
             "turn": {
-                "turn_timeout": 5,
-                "silence_end_call_timeout": 90
+                "turn_model": "turn_v3",
+                "turn_timeout": 7,
+                "turn_eagerness": "patient",
+                "silence_end_call_timeout": 90,
+                "soft_timeout_config": {
+                    "timeout_seconds": 3,
+                    "message": "One moment, let me check that for you..."
+                }
             }
         },
         "platform_settings": {
@@ -497,17 +520,28 @@ async def update_elevenlabs_agent(
                         "agent_name": "",
                         "last_issue": "",
                         "history_greeting": "",
-                        "caller_email": ""
+                        "caller_email": "",
+                        "today_date": "",
+                        "today_day": ""
                     }
                 }
+            },
+            "asr": {
+                "quality": "high"
             },
              "tts": {
                 "voice_id": voice_id,
                 "model_id": "eleven_flash_v2" if (language or "en") == "en" else "eleven_flash_v2_5"
             },
             "turn": {
-                "turn_timeout": 5,
-                "silence_end_call_timeout": 90
+                "turn_model": "turn_v3",
+                "turn_timeout": 7,
+                "turn_eagerness": "patient",
+                "silence_end_call_timeout": 90,
+                "soft_timeout_config": {
+                    "timeout_seconds": 3,
+                    "message": "One moment, let me check that for you..."
+                }
             }
         },
         "platform_settings": {
@@ -571,14 +605,23 @@ async def upload_knowledge_base_document(file_path: str, name: str) -> str:
 
 # ─── Fetch Conversation from ElevenLabs ───────────────────────────────────────
 
+def normalize_elevenlabs_conversation_id(conversation_id: str) -> str:
+    """Extract 'conv_...' from WebRTC room IDs like 'room_agent_..._conv_...'."""
+    if not conversation_id:
+        return conversation_id
+    m = re.search(r"(conv_[A-Za-z0-9]+)$", conversation_id.strip())
+    return m.group(1) if m else conversation_id.strip()
+
+
 async def fetch_conversation(elevenlabs_conversation_id: str) -> dict:
     """Fetches conversation details including transcript and summary."""
-    logger.info(f"Fetching conversation | id={elevenlabs_conversation_id}")
+    clean_id = normalize_elevenlabs_conversation_id(elevenlabs_conversation_id)
+    logger.info(f"Fetching conversation | id={clean_id} | raw_id={elevenlabs_conversation_id}")
 
     try:
         async with httpx.AsyncClient(timeout=_elevenlabs_timeout(), follow_redirects=True) as client:
             response = await client.get(
-                f"{ELEVENLABS_BASE_URL}/convai/conversations/{elevenlabs_conversation_id}",
+                f"{ELEVENLABS_BASE_URL}/convai/conversations/{clean_id}",
                 headers=HEADERS,
             )
     except (httpx.RequestError, httpx.TimeoutException) as e:

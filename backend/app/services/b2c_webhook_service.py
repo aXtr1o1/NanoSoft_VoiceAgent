@@ -28,6 +28,7 @@ from schemas.b2c_webhook import (
     SubServiceItem,
     SubSubServiceItem,
 )
+from external_endpoints import build_b2c_url
 from logger import get_logger
 
 logger = get_logger("services.b2c_webhook")
@@ -37,7 +38,7 @@ B2C_TIMEOUT = httpx.Timeout(B2C_TIMEOUT_SECONDS)
 
 def _b2c_endpoint(base_url: str) -> str:
     """Builds the FPC15S3 endpoint URL from the tenant's base_url."""
-    return f"{base_url.rstrip('/')}/FPC15S3/"
+    return build_b2c_url(base_url, "main")
 
 
 # ─── Retry Helper ────────────────────────────────────────────────────────────
@@ -592,7 +593,7 @@ async def save_booking(
         # FPC15S3 with p13=SERVICEID returns the human-readable SR number.
         # Response: {"Output": {"data": [{"ServiceID": "SR-11025"}]}}
         if track_request_id and not sr_no:
-            sr_fetch_url = f"{b2c_url.rstrip('/')}/FPC15S3/"
+            sr_fetch_url = build_b2c_url(b2c_url, "main")
             sr_payload = {"data": {"p1": track_request_id, "p13": "SERVICEID"}}
             try:
                 logger.info(f"[B2C PAYLOAD] fetch_sr_no | url={sr_fetch_url} | payload={sr_payload}")

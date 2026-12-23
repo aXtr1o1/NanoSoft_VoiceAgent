@@ -707,7 +707,7 @@ function HomeContent() {
         method: "POST",
         headers: buildClientHeaders(),
         body: JSON.stringify({
-          user_id: userId,
+          organization_id: userId,
           agent_id: currentAgentId,
           elevenlabs_conversation_id: convId,
           sub_user_id: subUserId
@@ -736,8 +736,29 @@ function HomeContent() {
       setDuration(0);
       setTranscript([]);
 
+      // Enforce agent active status and credit balance before opening a session
+      if (BACKEND_URL) {
+        const creditRes = await fetch(`${BACKEND_URL}/credits/agents/${encodeURIComponent(agentId)}/check`, {
+          headers: { "ngrok-skip-browser-warning": "true" },
+        });
+        if (creditRes.ok) {
+          const creditCheck = await creditRes.json();
+          if (creditCheck && creditCheck.allowed === false) {
+            setStatus("error");
+            setStatusText(creditCheck.reason || "Credits exhausted. Please top up to start a call.");
+            return;
+          }
+        }
+      }
+
       const { Conversation } = await import("@11labs/client");
-      micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       void attachMicMeter();
       // removed duplicate getUserMedia call
 
@@ -756,7 +777,7 @@ function HomeContent() {
 
       if (userId && BACKEND_URL) {
         try {
-          const userRes = await fetch(`${BACKEND_URL}/users/${userId}`, {
+          const userRes = await fetch(`${BACKEND_URL}/organizations/${userId}`, {
             headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "true" },
           });
           if (userRes.ok) {
@@ -807,7 +828,7 @@ function HomeContent() {
 
       const conversation = await Conversation.startSession({
         agentId,
-        connectionType: "websocket",
+        connectionType: "webrtc",
         userId: userId,
         dynamicVariables: {
           user_id: userId || "",
@@ -826,8 +847,10 @@ function HomeContent() {
           today_day: new Date().toLocaleDateString("en-US", { weekday: "long" }), // e.g. "Friday"
         },
         onConnect: ({ conversationId: cId }) => {
-          conversationIdRef.current = cId;
-          setConversationId(cId);
+          const cleanMatch = String(cId || "").match(/(conv_[A-Za-z0-9]+)$/);
+          const cleanId = cleanMatch ? cleanMatch[1] : cId;
+          conversationIdRef.current = cleanId;
+          setConversationId(cleanId);
           setStatus("active");
           setStatusText("CONNECTED");
           observeForAgentAudio();
@@ -964,8 +987,6 @@ function HomeContent() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700;800&display=swap');
-
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         :root {
@@ -976,7 +997,7 @@ function HomeContent() {
           --surface: rgba(255,255,255,0.04);
           --accent1: #c8a96e;
           --accent2: #7eb8d4;
-          --font-ui: 'DM Sans', system-ui, sans-serif;
+          --font-ui: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, sans-serif;
         }
 
         html, body {

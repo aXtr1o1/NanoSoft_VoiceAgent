@@ -89,7 +89,7 @@ export default function Dashboard({ agents, isLoading, deployedBaseUrl, userId, 
     const fetchSessionCounts = async () => {
       setIsSyncing(true);
       try {
-        const response = await fetch(`${backendUrl}/conversations?user_id=${userId}`, {
+        const response = await fetch(`${backendUrl}/conversations?organization_id=${userId}`, {
           headers: {
             "user-id": userId,
             "ngrok-skip-browser-warning": "true",

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import Base, engine
 import models
-from routers import users, agents, conversations, voices, webhook, agent_themes
+from routers import users, agents, conversations, voices, webhook, agent_themes, admin, credits, analytics
 from logger import get_logger
 from routers import knowledge_base
 from routers import b2c_webhook
@@ -31,40 +31,6 @@ logging.getLogger("uvicorn.access").addFilter(PollingLogFilter())
 
 
 logger = get_logger("main")
-
-from sqlalchemy import text
-
-# ─── Migrate DB Schema ────────────────────────────────────────────────────────
-logger.info("Running schema migrations (if any)...")
-try:
-    with engine.connect() as conn:
-        logger.info("Connection established for migrations.")
-        
-        try:
-            logger.info("Ensuring knowledge_bases.kb_metadata exists...")
-            conn.execute(text("ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS kb_metadata JSONB"))
-            conn.commit()
-            logger.info("knowledge_bases.kb_metadata column ensured.")
-        except Exception as e:
-            logger.warning(f"Error adding kb_metadata: {e}")
-
-        try:
-            logger.info("Ensuring conversations.sub_user_id exists...")
-            conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS sub_user_id VARCHAR"))
-            conn.commit()
-            logger.info("conversations.sub_user_id column ensured.")
-        except Exception as e:
-            logger.warning(f"Error adding sub_user_id: {e}")
-
-        try:
-            logger.info("Ensuring users.agent_type exists...")
-            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_type VARCHAR DEFAULT 'complaint'"))
-            conn.commit()
-            logger.info("users.agent_type column ensured.")
-        except Exception as e:
-            logger.warning(f"Error adding agent_type: {e}")
-except Exception as e:
-    logger.error(f"Failed to connect for migrations: {e}")
 
 # ─── Create all DB tables on startup ──────────────────────────────────────────
 logger.info("Creating database tables if not exist...")
@@ -100,11 +66,14 @@ app.add_middleware(
 
 # Existing routers
 app.include_router(users.router)
+app.include_router(admin.router)
 app.include_router(agents.router)
 app.include_router(agent_themes.router)
 app.include_router(conversations.router)
 app.include_router(voices.router)
 app.include_router(knowledge_base.router)
+app.include_router(credits.router)
+app.include_router(analytics.router)
 
 # NEW — Webhook router for ElevenLabs tool calls
 # These endpoints are called by ElevenLabs during live voice conversations
@@ -137,4 +106,4 @@ def root():
             "get_sub_services":      "POST /b2c-webhook/get-sub-services",
             "get_sub_sub_services":  "POST /b2c-webhook/get-sub-sub-services",
         }
-    }
+    }

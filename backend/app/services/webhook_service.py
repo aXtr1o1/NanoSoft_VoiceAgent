@@ -7,47 +7,53 @@
 #   - UPDATED: get_locations_for_user — calls BOTH complaintSelect AND requestDetails
 # ============================================================
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timedelta
 import uuid
 import httpx
 from typing import Tuple
 from models import Ticket, Conversation
-from models.user import User
+from models.organization import Organization as User
 from schemas.webhook import (
     CreateTicketRequest, CreateTicketResponse,
-    GetTicketStatusRequest, GetTicketStatusResponse,
     ChatToolRequest, ChatToolResponse,
     ClientTicketStatusRequest, ClientTicketStatusResponse,
 )
 from config import CHAT_BRIDGE_URL, CHAT_BRIDGE_TIMEOUT_SECONDS
+from external_endpoints import build_complaint_url
 from logger import get_logger
 
 logger = get_logger("services.webhook")
 
-
-# ─── SLA Messages per Priority ────────────────────────────────────────────────
-
-SLA_MESSAGES = {
-    "Emergency": "within 15 minutes",
-    "High":      "within 30 minutes",
-    "Normal":    "within 2 hours",
-    "Low":       "within 4 hours",
-    # FM priority names
-    "P1 Emergency": "within 15 minutes",
-    "P2 High":      "within 30 minutes",
-    "P3 Medium":    "within 2 hours",
-    "P4 Low":       "within 4 hours",
-}
-
 def _safe_datetime(value) -> str:
+    now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
     if not value:
-        return datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
+        return now_ist.strftime("%Y-%m-%dT%H:%M:%S")
+
+    text = str(value).strip()
     try:
         from dateutil import parser as dateutil_parser
-        return dateutil_parser.parse(str(value)).strftime("%Y-%m-%dT%H:%M:%S")
+        return dateutil_parser.parse(text).strftime("%Y-%m-%dT%H:%M:%S")
     except Exception:
-        # If unparseable (e.g. "Today evening"), use current datetime
-        return datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
+        pass
+
+    lower = text.lower()
+    target_date = now_ist.date()
+    if "tomorrow" in lower or "tmr" in lower:
+        target_date = target_date + timedelta(days=1)
+    elif "day after" in lower:
+        target_date = target_date + timedelta(days=2)
+
+    hour, minute = now_ist.hour, now_ist.minute
+    if "morning" in lower or "mrng" in lower:
+        hour, minute = 9, 0
+    elif "afternoon" in lower:
+        hour, minute = 14, 0
+    elif "evening" in lower:
+        hour, minute = 18, 0
+    elif "night" in lower:
+        hour, minute = 20, 0
+
+    return datetime(target_date.year, target_date.month, target_date.day, hour, minute, 0).strftime("%Y-%m-%dT%H:%M:%S")
     
 # ─── Chat Bridge ──────────────────────────────────────────────────────────────
 
@@ -179,7 +185,7 @@ async def create_ticket(
         "ComplaintNo":          None,
         "ClientWONO":           "",
 
-        "Date":                 datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S"),
+        "Date":                 (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime("%Y-%m-%dT%H:%M:%S"),
         "PreferredDt":          _safe_datetime(request.preferred_date),
 
         "ModeofContact":        "Nano AI",
@@ -213,7 +219,7 @@ async def create_ticket(
     fm_success = False
  
     try:
-        fm_create_url = f"{user.base_url.rstrip('/')}/createComplaint"
+        fm_create_url = build_complaint_url(user.base_url, "create_complaint")
         headers = {
             "Content-Type":  "application/json",
             "accept":        "*/*",
@@ -273,9 +279,22 @@ async def create_ticket(
 
     # ── Step 4: FM succeeded — store ticket in DB ─────────────────────────────
     try:
+        resolved_conv_id = None
+        resolved_agent_id = None
+        if request.conversation_id:
+            conv_row = db.query(Conversation).filter(
+                (Conversation.id == request.conversation_id)
+                | (Conversation.elevenlabs_conversation_id == request.conversation_id)
+            ).first()
+            if conv_row:
+                resolved_conv_id = conv_row.id
+                resolved_agent_id = conv_row.agent_id
+
         ticket = Ticket(
             id=complaint_no,                            # ComplaintNo IS the ticket ID
-            conversation_id=request.conversation_id or None,
+            organization_id=user.id,
+            agent_id=resolved_agent_id,
+            conversation_id=resolved_conv_id,
             caller_name=request.caller_name or None,
             caller_phone=request.caller_phone or None,
             caller_email=request.caller_email or None,
@@ -311,49 +330,7 @@ async def create_ticket(
 )
 
 
-# ─── 2. Get Ticket Status — by ticket_id (ComplaintNo) ────────────────────────
-
-def get_ticket_status(
-    request: GetTicketStatusRequest,
-    db: Session
-) -> GetTicketStatusResponse:
-    ticket_id = request.ticket_id.strip()
-    logger.info(f"Fetching ticket status | ticket_id={ticket_id}")
-
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-
-    if not ticket:
-        logger.warning(f"Ticket not found | ticket_id={ticket_id}")
-        return GetTicketStatusResponse(
-            found=False,
-            message=f"No ticket found with complaint number {ticket_id}. Please check and try again."
-        )
-
-    sla = SLA_MESSAGES.get(ticket.priority or "", "as soon as possible")
-
-    logger.info(
-        f"Ticket found | ticket_id={ticket_id} | "
-        f"status={ticket.status} | priority={ticket.priority}"
-    )
-
-    return GetTicketStatusResponse(
-        found=True,
-        ticket_id=ticket.id,
-        issue_type=ticket.issue_type,
-        status=ticket.status,
-        priority=ticket.priority,
-        created_at=ticket.created_at.strftime("%d %B %Y, %I:%M %p") if ticket.created_at else None,
-        message=(
-            f"Your complaint number {ticket_id} for {ticket.issue_type or 'your issue'} "
-            f"is currently {ticket.status}. "
-            f"Priority is {ticket.priority}. "
-            f"It was raised on {ticket.created_at.strftime('%d %B at %I:%M %p') if ticket.created_at else 'unknown time'}. "
-            f"Expected resolution is {sla} from the time it was raised."
-        )
-    )
-
-
-# ─── 3. Get Locations — calls BOTH complaintSelect AND requestDetails ─────────
+# ─── 2. Get Locations — calls BOTH complaintSelect AND requestDetails ─────────
 
 async def get_locations_for_user(
     sub_user_id: str,
@@ -393,7 +370,7 @@ async def get_locations_for_user(
         # ── Call 0: getUserDetails (no auth required) ─────────────────────────
         try:
             response0 = await client.post(
-                f"{fm_url.rstrip('/')}/getUserDetails",
+                build_complaint_url(fm_url, "get_user_details"),
                 json={"UserID": str(sub_user_id)},
                 headers={"Content-Type": "application/json", "accept": "*/*"},
             )
@@ -417,7 +394,7 @@ async def get_locations_for_user(
         # ── Call 1: complaintSelect ───────────────────────────────────────────
         try:
             response1 = await client.post(
-                f"{fm_url.rstrip('/')}/complaintSelect",
+                build_complaint_url(fm_url, "complaint_select"),
                 headers=headers,
                 json=request_body,
             )
@@ -437,7 +414,7 @@ async def get_locations_for_user(
         # ── Call 2: requestDetails ────────────────────────────────────────────
         try:
             response2 = await client.post(
-                f"{fm_url.rstrip('/')}/requestDetails",
+                build_complaint_url(fm_url, "request_details"),
                 headers=headers,
                 json=request_body,
             )
@@ -579,11 +556,11 @@ def _build_request_details_context(output: dict) -> str:
         lines.append("")
         for idx, n in enumerate(natures, 1):
             nature_name   = (n.get("ComplaintNatureName")    or "").strip()
-            nature_code   = (n.get("ComplaintNatureCode")    or "").strip()
-            division_name = (n.get("DivisionName")           or "").strip()
-            division_code = (n.get("DivisionCode")           or "").strip()
-            priority_name = (n.get("PriorityName")           or "Not Set").strip()
-            type_name     = (n.get("CCMComplaintTypeName")   or "").strip()
+            nature_code   = (n.get("ComplaintNatureCode")    or "").strip() or "-"
+            division_name = (n.get("DivisionName")           or "").strip() or "-"
+            division_code = (n.get("DivisionCode")           or "").strip() or "-"
+            priority_name = (n.get("PriorityName")           or "").strip() or "-"
+            type_name     = (n.get("CCMComplaintTypeName")   or "").strip() or "-"
 
             if nature_name:
                 lines.append(f"  [{idx}] {nature_name}")
@@ -658,7 +635,7 @@ async def check_client_ticket_status(
     )
 
     # ── Build FM API request ──────────────────────────────────────────────────
-    url = f"{user.base_url.rstrip('/')}/getWOHistory"
+    url = build_complaint_url(user.base_url, "get_wo_history")
     headers = {
         "Content-Type": "application/json",
         "accept": "*/*",

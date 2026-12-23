@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -6,6 +7,7 @@ from logger import get_logger
 from models.agent import Agent
 from models.agent_theme import AgentTheme
 from schemas.agent_theme import AgentThemePublicResponse, AgentThemeResponse, AgentThemeUpsert
+from utils.id_generator import generate_prefixed_id
 
 logger = get_logger("routers.agent_themes")
 
@@ -18,14 +20,18 @@ def upsert_agent_theme(body: AgentThemeUpsert, db: Session = Depends(get_db)):
     Stores UI theme for an agent in OUR DB (not in ElevenLabs).
     Upserts by elevenlabs_agent_id.
     """
-    # Ensure the agent exists and belongs to the user trying to write the theme
+    org_id = body.organization_id
+    if not org_id:
+        raise HTTPException(status_code=400, detail="organization_id is required.")
+
+    # Ensure the agent exists and belongs to the organisation
     agent = (
         db.query(Agent)
-        .filter(Agent.elevenlabs_agent_id == body.elevenlabs_agent_id, Agent.user_id == body.user_id)
+        .filter(Agent.elevenlabs_agent_id == body.elevenlabs_agent_id, Agent.organization_id == org_id)
         .first()
     )
     if not agent:
-        raise HTTPException(status_code=404, detail="Agent not found for user.")
+        raise HTTPException(status_code=404, detail="Agent not found for organisation.")
 
     existing = db.query(AgentTheme).filter(AgentTheme.elevenlabs_agent_id == body.elevenlabs_agent_id).first()
     if existing:
@@ -35,7 +41,8 @@ def upsert_agent_theme(body: AgentThemeUpsert, db: Session = Depends(get_db)):
         return existing
 
     theme_row = AgentTheme(
-        user_id=body.user_id,
+        id=generate_prefixed_id(db, "THM", "agent_themes"),
+        organization_id=org_id,
         elevenlabs_agent_id=body.elevenlabs_agent_id,
         theme=body.theme,
     )
@@ -54,12 +61,14 @@ def get_public_agent_theme(elevenlabs_agent_id: str, db: Session = Depends(get_d
 @router.get("/{elevenlabs_agent_id}", response_model=AgentThemeResponse)
 def get_agent_theme(
     elevenlabs_agent_id: str,
-    user_id: str = Query(...),
+    organization_id: str = Query(...),
     db: Session = Depends(get_db),
 ):
+    org_id = organization_id
+
     row = (
         db.query(AgentTheme)
-        .filter(AgentTheme.elevenlabs_agent_id == elevenlabs_agent_id, AgentTheme.user_id == user_id)
+        .filter(AgentTheme.elevenlabs_agent_id == elevenlabs_agent_id, AgentTheme.organization_id == org_id)
         .first()
     )
     if not row:

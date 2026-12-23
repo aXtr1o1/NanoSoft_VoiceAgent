@@ -20,7 +20,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db
-from models.user import User
+from models.organization import Organization as User
 from schemas.b2c_webhook import (
     GetMainServicesRequest, GetMainServicesResponse,
     GetSubServicesRequest, GetSubServicesResponse,
@@ -64,12 +64,12 @@ def _resolve_b2c_url(user_id: str | None, db: Session) -> str:
 
     if not user.base_url:
         logger.error(
-            f"[B2C] Tenant has no base_url configured | user_id={user_id} | client_id={user.client_id}"
+            f"[B2C] Tenant has no base_url configured | user_id={user_id} | org_name={user.name}"
         )
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Service provider tenant '{user.client_id}' has no B2C API URL configured. "
+                f"Service provider tenant '{user.name or user.id}' has no B2C API URL configured. "
                 "Set base_url when registering the user."
             )
         )

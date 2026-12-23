@@ -6,12 +6,12 @@
 #   - UPDATED: /get-ticket-status — uses ticket_id not phone
 # ============================================================
 
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from uuid import UUID
 
 from database import get_db
-from models.user import User
+from models.organization import Organization as User
 from schemas.webhook import (
     CreateTicketRequest, CreateTicketResponse,
     ChatToolRequest, ChatToolResponse,
@@ -111,20 +111,15 @@ async def webhook_create_ticket(
     )
     user = None
 
-    if user_id_header:
-        try:
-            user_uuid = UUID(user_id_header)
-            user = db.query(User).filter(User.id == user_uuid).first()
-        except Exception:
-            user = db.query(User).filter(User.client_id == user_id_header).first()
+    if not user_id_header:
+        logger.error("[TOOL ERROR] user_id header/field missing in create-ticket")
+        raise HTTPException(status_code=400, detail="organization_id (user_id) is required to create a ticket.")
+
+    user = db.query(User).filter(User.id == str(user_id_header)).first()
 
     if not user:
-        logger.warning(f"[TOOL ERROR] User not found by id — trying fallback | user_id_header={user_id_header}")
-        user = db.query(User).first()
-
-    if not user:
-        logger.error(f"[TOOL ERROR] No user found at all in DB")
-        raise HTTPException(status_code=404, detail="User not found. Cannot create ticket without FM credentials.")
+        logger.error(f"[TOOL ERROR] Organisation not found | identifier={user_id_header}")
+        raise HTTPException(status_code=404, detail=f"Organisation not found: {user_id_header}")
 
     if not user.base_url or not user.jwt_token:
         logger.error(f"[TOOL ERROR] User has no FM credentials | user_id={user.id}")
@@ -173,20 +168,15 @@ async def webhook_get_ticket_status(
     )
     user = None
 
-    if user_id_header:
-        try:
-            user_uuid = UUID(user_id_header)
-            user = db.query(User).filter(User.id == user_uuid).first()
-        except Exception:
-            user = db.query(User).filter(User.client_id == user_id_header).first()
+    if not user_id_header:
+        logger.error("[TOOL ERROR] user_id header/field missing in get-ticket-status")
+        raise HTTPException(status_code=400, detail="organization_id (user_id) is required to fetch ticket status.")
+
+    user = db.query(User).filter(User.id == str(user_id_header)).first()
 
     if not user:
-        logger.warning(f"[TOOL] User not found by header — trying fallback (complaint agent) | header={user_id_header}")
-        user = db.query(User).filter(User.agent_type == "complaint").first()
-
-    if not user:
-        logger.error("[TOOL] No user found in DB — cannot fetch FM credentials")
-        raise HTTPException(status_code=404, detail="User not found. Cannot fetch ticket status.")
+        logger.error(f"[TOOL ERROR] Organisation not found | identifier={user_id_header}")
+        raise HTTPException(status_code=404, detail=f"Organisation not found: {user_id_header}")
 
     if not user.base_url or not user.jwt_token:
         logger.error(f"[TOOL] User has no FM credentials | user_id={user.id}")
@@ -238,21 +228,13 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
     found_in_db = False
 
     if search_id:
-        user = None
-        try:
-            user_uuid = UUID(search_id)
-            user = db.query(User).filter(User.id == user_uuid).first()
-        except Exception:
-            user = None
-
-        if not user:
-            user = db.query(User).filter(User.client_id == str(search_id)).first()
+        user = db.query(User).filter(User.id == str(search_id)).first()
 
         if user:
-            resolved_user_id = user.client_id
+            resolved_user_id = user.id
             resolved_name = user.name
             found_in_db = True
-            logger.debug(f"DB Identity Found | name={resolved_name} | client_id={resolved_user_id}")
+            logger.debug(f"DB Identity Found | name={resolved_name} | org_id={resolved_user_id}")
 
     if not resolved_user_id:
         resolved_user_id = body.user_id or body.userId
@@ -270,7 +252,7 @@ async def webhook_chat_bridge(body: ChatToolRequest, http_request: Request, db: 
         query=body.query or body.message,
         user_name=resolved_name or "Guest",
         user_id=resolved_user_id,
-        session_id=body.session_id or f"gen-{UUID(int=0).hex[:12]}",
+        session_id=body.session_id or f"gen-{uuid.uuid4().hex[:12]}",
         client_id=resolved_user_id,
         client_name=resolved_name or "Guest"
     )

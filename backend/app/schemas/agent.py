@@ -18,13 +18,12 @@
 # ============================================================
 
 from pydantic import BaseModel
-from uuid import UUID
 from datetime import datetime
 from typing import List, Optional
 
 
 class AgentCreate(BaseModel):
-    user_id: UUID
+    organization_id: str
     name: str
 
     # Admin writes only their custom section here.
@@ -57,11 +56,12 @@ class AgentUpdate(BaseModel):
 
     # KB ID can also be updated if admin wants to attach a different KB
     knowledge_base_ids: Optional[List[str]] = None
+    is_active: Optional[bool] = None
 
 
 class AgentResponse(BaseModel):
-    id: UUID
-    user_id: UUID
+    id: str
+    organization_id: str
     elevenlabs_agent_id: str
     name: str
 
@@ -73,6 +73,10 @@ class AgentResponse(BaseModel):
     language: Optional[str] = None
     selected_llm: Optional[str] = None
     data_collection_fields: List[str]
+    knowledge_base_ids: List[str] = []
+    is_active: bool = True
+    organisation_name: Optional[str] = None
+    agent_type: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

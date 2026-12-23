@@ -16,13 +16,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from uuid import UUID
-from typing import List
+from typing import List, Optional
 
 from database import get_db
 from models.agent import Agent
-from models.user import User
+from models.organization import Organization
 from schemas.agent import AgentCreate, AgentUpdate, AgentResponse
+from utils.id_generator import generate_prefixed_id
 from services.elevenlabs import (
     create_elevenlabs_agent,
     update_elevenlabs_agent,
@@ -42,27 +42,25 @@ router = APIRouter(prefix="/agents", tags=["Agents"])
 
 # ─── Helper: Validate user exists ─────────────────────────────────────────────
 
-def get_user_or_404(user_id: UUID, db: Session):
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        logger.warning(f"User not found | user_id={user_id}")
-        raise HTTPException(status_code=404, detail="User not found.")
-    return user
+def get_org_or_404(organization_id: str, db: Session) -> Organization:
+    org = db.query(Organization).filter(Organization.id == organization_id).first()
+    if not org:
+        logger.warning(f"Organisation not found | organization_id={organization_id}")
+        raise HTTPException(status_code=404, detail="Organisation not found.")
+    return org
 
 
-# ─── Helper: Validate agent belongs to user ───────────────────────────────────
-
-def get_agent_or_403(agent_id: UUID, user_id: UUID, db: Session):
+def get_agent_or_403(agent_id: str, organization_id: str, db: Session) -> Agent:
     agent = db.query(Agent).filter(Agent.id == agent_id).first()
     if not agent:
         logger.warning(f"Agent not found | agent_id={agent_id}")
         raise HTTPException(status_code=404, detail="Agent not found.")
-    if agent.user_id != user_id:
+    if agent.organization_id != organization_id:
         logger.warning(
             f"Ownership check failed | agent_id={agent_id} | "
-            f"user_id={user_id} | owner={agent.user_id}"
+            f"organization_id={organization_id} | owner={agent.organization_id}"
         )
-        raise HTTPException(status_code=403, detail="Access denied. This agent does not belong to you.")
+        raise HTTPException(status_code=403, detail="Access denied. This agent does not belong to this organisation.")
     return agent
 
 
@@ -81,16 +79,17 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
        Note: admin_custom_prompt is stored in system_prompt column
              so it can be re-merged when updating the agent later.
     """
-    logger.info(f"Creating agent | user_id={body.user_id} | name={body.name}")
+    org_id = body.organization_id
+    if not org_id:
+        raise HTTPException(status_code=400, detail="organization_id is required.")
 
-    # ── Validate user ─────────────────────────────────────────────────────────
-    user = get_user_or_404(body.user_id, db)
+    logger.info(f"Creating agent | organization_id={org_id} | name={body.name}")
 
-    # ── Route to the correct ElevenLabs agent creator based on agent_type ────
-    # "service_provider" → B2C service booking agent (isolated path)
-    # "complaint" or any other → existing FM complaint agent (unchanged)
-    if user.agent_type == "service_provider":
-        logger.info(f"[B2C] Routing to B2C agent creation | user_id={body.user_id}")
+    # ── Validate organisation ─────────────────────────────────────────────────
+    org = get_org_or_404(org_id, db)
+
+    if org.agent_type == "service_provider":
+        logger.info(f"[B2C] Routing to B2C agent creation | organization_id={org_id}")
         elevenlabs_agent_id = await create_b2c_elevenlabs_agent(
             name=body.name,
             admin_custom_prompt=body.admin_custom_prompt,
@@ -100,7 +99,7 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
             knowledge_base_ids=body.knowledge_base_ids
         )
     else:
-        logger.info(f"[COMPLAINT] Routing to FM complaint agent creation | user_id={body.user_id}")
+        logger.info(f"[COMPLAINT] Routing to FM complaint agent creation | organization_id={org_id}")
         # ── Create on ElevenLabs (prompt builder merges inside this call) ─────
         # admin_custom_prompt is passed here — fixed base is merged automatically
         elevenlabs_agent_id = await create_elevenlabs_agent(
@@ -121,14 +120,17 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
     agent_config = await get_agent_config()
 
     agent = Agent(
-        user_id=body.user_id,
+        id=generate_prefixed_id(db, "AGT", "agents"),
+        organization_id=org_id,
         elevenlabs_agent_id=elevenlabs_agent_id,
         name=body.name,
         system_prompt=body.admin_custom_prompt,
         voice_id=body.voice_id,
         data_collection_fields=list(agent_config["data_collection_fields"].keys()),
+        knowledge_base_ids=body.knowledge_base_ids or [],
         language=body.language,
-        selected_llm=body.selected_llm
+        selected_llm=body.selected_llm,
+        is_active=True,
     )
     db.add(agent)
     db.commit()
@@ -136,49 +138,89 @@ async def create_agent(body: AgentCreate, db: Session = Depends(get_db)):
 
     logger.info(
         f"Agent created and saved | agent_id={agent.id} | "
-        f"elevenlabs_agent_id={elevenlabs_agent_id} | user_id={body.user_id}"
+        f"elevenlabs_agent_id={elevenlabs_agent_id} | organization_id={org_id}"
     )
-    return agent
+    return _serialize_agent(agent, org)
 
 
-# ─── 2. List All Agents of a User ─────────────────────────────────────────────
+def _serialize_agent(agent: Agent, owner: Optional[Organization]) -> dict:
+    return {
+        "id": agent.id,
+        "organization_id": agent.organization_id,
+        "elevenlabs_agent_id": agent.elevenlabs_agent_id,
+        "name": agent.name,
+        "system_prompt": agent.system_prompt,
+        "voice_id": agent.voice_id,
+        "language": agent.language,
+        "selected_llm": agent.selected_llm,
+        "data_collection_fields": agent.data_collection_fields or [],
+        "knowledge_base_ids": getattr(agent, "knowledge_base_ids", None) or [],
+        "is_active": getattr(agent, "is_active", True) if getattr(agent, "is_active", None) is not None else True,
+        "organisation_name": owner.name if owner else None,
+        "agent_type": (owner.agent_type or "complaint") if owner else None,
+        "created_at": agent.created_at,
+        "updated_at": agent.updated_at,
+    }
+
+
+# ─── 2. List Agents (All or by Organisation) ──────────────────────────────────
 
 @router.get("", response_model=List[AgentResponse])
-def list_agents(user_id: UUID, db: Session = Depends(get_db)):
-    """Returns all agents belonging to a specific user."""
-    logger.info(f"Listing agents | user_id={user_id}")
+def list_agents(
+    organization_id: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    is_active: Optional[bool] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Returns agents for a specific organisation, or all agents if organization_id is omitted."""
+    org_id = organization_id
+    logger.info(f"Listing agents | organization_id={org_id} | search={search}")
 
-    get_user_or_404(user_id, db)
-    agents = db.query(Agent).filter(Agent.user_id == user_id).order_by(Agent.created_at.desc()).all()
+    query = db.query(Agent, Organization).join(Organization, Agent.organization_id == Organization.id)
+    if org_id is not None:
+        get_org_or_404(org_id, db)
+        query = query.filter(Agent.organization_id == org_id)
+    if is_active is not None:
+        query = query.filter(Agent.is_active == is_active)
+    if search and search.strip():
+        term = f"%{search.strip().lower()}%"
+        query = query.filter(
+            (Agent.name.ilike(term))
+            | (Agent.elevenlabs_agent_id.ilike(term))
+            | (Organization.name.ilike(term))
+        )
 
-    logger.info(f"Found {len(agents)} agents | user_id={user_id}")
-    return agents
+    rows = query.order_by(Agent.created_at.desc()).all()
+    logger.info(f"Found {len(rows)} agents | organization_id={org_id}")
+    return [_serialize_agent(agent, owner) for agent, owner in rows]
 
 
 # ─── 3. Get Specific Agent ────────────────────────────────────────────────────
 
 @router.get("/{agent_id}", response_model=AgentResponse)
 def get_agent(
-    agent_id: UUID,
-    user_id: UUID = Query(...),
+    agent_id: str,
+    organization_id: str = Query(...),
     db: Session = Depends(get_db)
 ):
-    """Returns a single agent by ID, only if it belongs to the requesting user."""
-    logger.info(f"Fetching agent | agent_id={agent_id} | user_id={user_id}")
+    """Returns a single agent by ID, only if it belongs to the requesting organisation."""
+    org_id = organization_id
+    logger.info(f"Fetching agent | agent_id={agent_id} | organization_id={org_id}")
 
-    agent = get_agent_or_403(agent_id, user_id, db)
+    agent = get_agent_or_403(agent_id, org_id, db)
+    owner = db.query(Organization).filter(Organization.id == agent.organization_id).first()
 
     logger.info(f"Agent fetched | agent_id={agent_id}")
-    return agent
+    return _serialize_agent(agent, owner)
 
 
 # ─── 4. Update Agent ──────────────────────────────────────────────────────────
 
 @router.patch("/{agent_id}", response_model=AgentResponse)
 async def update_agent(
-    agent_id: UUID,
+    agent_id: str,
     body: AgentUpdate,
-    user_id: UUID = Query(...),
+    organization_id: str = Query(...),
     db: Session = Depends(get_db)
 ):
     """
@@ -191,10 +233,11 @@ async def update_agent(
     Only fields provided in the request body are updated.
     Fields not provided remain unchanged.
     """
-    logger.info(f"Updating agent | agent_id={agent_id} | user_id={user_id}")
+    org_id = organization_id
+    logger.info(f"Updating agent | agent_id={agent_id} | organization_id={org_id}")
     logger.debug(f"Update fields received: {body.model_dump(exclude_none=True)}")
 
-    agent = get_agent_or_403(agent_id, user_id, db)
+    agent = get_agent_or_403(agent_id, org_id, db)
 
     # ── Apply updates to local agent object ───────────────────────────────────
     if body.name is not None:
@@ -217,8 +260,14 @@ async def update_agent(
     if body.data_collection_fields is not None:
         agent.data_collection_fields = body.data_collection_fields
 
+    if body.knowledge_base_ids is not None:
+        agent.knowledge_base_ids = body.knowledge_base_ids
+
+    if body.is_active is not None:
+        agent.is_active = body.is_active
+
     # ── Sync updated agent to ElevenLabs — branch on owner's agent_type ──────
-    owner = db.query(User).filter(User.id == user_id).first()
+    owner = db.query(Organization).filter(Organization.id == org_id).first()
     if owner and owner.agent_type == "service_provider":
         logger.info(f"[B2C] Routing to B2C agent update | agent_id={agent_id}")
         await update_b2c_elevenlabs_agent(
@@ -248,21 +297,39 @@ async def update_agent(
     db.refresh(agent)
 
     logger.info(f"Agent updated successfully | agent_id={agent_id}")
-    return agent
+    return _serialize_agent(agent, owner)
+
+
+@router.patch("/{agent_id}/status", response_model=AgentResponse)
+def toggle_agent_status(
+    agent_id: str,
+    is_active: bool = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Toggle an agent active/paused from the Admin Console."""
+    agent = db.query(Agent).filter(Agent.id == agent_id).first()
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    agent.is_active = is_active
+    db.commit()
+    db.refresh(agent)
+    owner = db.query(Organization).filter(Organization.id == agent.organization_id).first()
+    return _serialize_agent(agent, owner)
 
 
 # ─── 5. Delete Agent ──────────────────────────────────────────────────────────
 
 @router.delete("/{agent_id}")
 async def delete_agent(
-    agent_id: UUID,
-    user_id: UUID = Query(...),
+    agent_id: str,
+    organization_id: str = Query(...),
     db: Session = Depends(get_db)
 ):
     """Deletes the agent from both ElevenLabs and the local database."""
-    logger.info(f"Deleting agent | agent_id={agent_id} | user_id={user_id}")
+    org_id = organization_id
+    logger.info(f"Deleting agent | agent_id={agent_id} | organization_id={org_id}")
 
-    agent = get_agent_or_403(agent_id, user_id, db)
+    agent = get_agent_or_403(agent_id, org_id, db)
 
     # ── Delete from ElevenLabs first ──────────────────────────────────────────
     await delete_elevenlabs_agent(agent.elevenlabs_agent_id)

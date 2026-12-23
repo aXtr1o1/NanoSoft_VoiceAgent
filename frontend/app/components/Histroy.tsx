@@ -24,6 +24,7 @@ interface SessionEntry {
 
 interface Agent {
   id: string;
+  organizationId?: string;
   name: string;
   label: string;
   avatarColor: string;
@@ -33,7 +34,8 @@ interface Agent {
 
 interface BackendAgent {
   id: string;
-  user_id: string;
+  organization_id?: string;
+  user_id?: string;
   elevenlabs_agent_id: string;
   name: string;
   created_at: string;
@@ -42,7 +44,8 @@ interface BackendAgent {
 
 interface BackendConversation {
   id: string;
-  user_id: string;
+  organization_id?: string;
+  user_id?: string;
   agent_id: string;
   elevenlabs_conversation_id: string;
   duration_seconds: number;
@@ -132,7 +135,7 @@ function mapTurns(transcript: Array<Record<string, unknown>>): Turn[] {
 
     return {
       role,
-      text: message || "(empty)",
+      text: message,
       timestamp,
     };
   });
@@ -343,6 +346,9 @@ function HistoryModal({
     let cancelled = false;
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
+    const effectiveOrgId = agent.organizationId || userId;
+    if (!backendUrl || !effectiveOrgId) return;
+
     queueMicrotask(() => {
       if (!cancelled) {
         setIsDataLoading(true);
@@ -350,8 +356,8 @@ function HistoryModal({
       }
     });
 
-    fetch(`${backendUrl}/conversations/${encodeURIComponent(session.id)}?user_id=${encodeURIComponent(userId)}`, {
-      headers: createUserHeader(userId),
+    fetch(`${backendUrl}/conversations/${encodeURIComponent(session.id)}?organization_id=${encodeURIComponent(effectiveOrgId)}`, {
+      headers: createUserHeader(effectiveOrgId),
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -493,9 +499,14 @@ function HistoryModal({
         <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 10px" }}>
           {activeTab === "transcripts" && (
             <>
-              {session.turns.map((turn, i) => (
-                <TurnItem key={i} turn={turn} isLast={i === session.turns.length - 1} />
-              ))}
+              {session.turns
+                .filter((turn) => {
+                  const txt = (turn.text || "").trim();
+                  return Boolean(txt) && txt.toLowerCase() !== "(empty)";
+                })
+                .map((turn, i, arr) => (
+                  <TurnItem key={i} turn={turn} isLast={i === arr.length - 1} />
+                ))}
             </>
           )}
 
@@ -827,7 +838,7 @@ function AgentCard({
 
 // ─── Main Export ──────────────────────────────────────────────────────────────
 
-export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) {
+export default function AgentHistory({ agents = AGENTS, userId, agentId }: { agents?: Agent[]; userId?: string; agentId?: string }) {
   const [selected, setSelected] = useState<{ agent: Agent; session: SessionEntry } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ type: 'agent' | 'session', agentId: string, sessionId?: string } | null>(null);
   const [fetchedAgents, setFetchedAgents] = useState<Agent[]>([]);
@@ -879,19 +890,11 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
     }
   }, [selected]);
 
-  const userIdForHistory = useMemo(
-    () =>
-      (typeof window !== "undefined" ? sessionStorage.getItem("nanosoft_user_id") : "") ||
-      (typeof window !== "undefined" ? new URL(window.location.href).searchParams.get("user_id") : "") ||
-      "",
-    []
-  );
+  const orgFilterId = userId || "";
 
   useEffect(() => {
-    if (agents.length > 0) return;
-    if (!userIdForHistory) return;
-
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+    if (!backendUrl) return;
     let cancelled = false;
 
     queueMicrotask(() => {
@@ -901,12 +904,19 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
       }
     });
 
+    const agentsUrl = orgFilterId
+      ? `${backendUrl}/agents?organization_id=${encodeURIComponent(orgFilterId)}`
+      : `${backendUrl}/agents`;
+    const convsUrl = orgFilterId
+      ? `${backendUrl}/conversations?organization_id=${encodeURIComponent(orgFilterId)}${agentId ? `&agent_id=${encodeURIComponent(agentId)}` : ""}`
+      : `${backendUrl}/conversations${agentId ? `?agent_id=${encodeURIComponent(agentId)}` : ""}`;
+
     Promise.all([
-      fetch(`${backendUrl}/agents?user_id=${encodeURIComponent(userIdForHistory)}`, {
-        headers: createUserHeader(userIdForHistory),
+      fetch(agentsUrl, {
+        headers: { "ngrok-skip-browser-warning": "true" },
       }),
-      fetch(`${backendUrl}/conversations?user_id=${encodeURIComponent(userIdForHistory)}`, {
-        headers: createUserHeader(userIdForHistory),
+      fetch(convsUrl, {
+        headers: { "ngrok-skip-browser-warning": "true" },
       }),
     ])
       .then(async ([agentsRes, conversationsRes]) => {
@@ -927,7 +937,11 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
           byAgent.set(conv.agent_id, list);
         }
 
-        const mapped: Agent[] = backendAgents.map((a, idx) => {
+        const scopedAgents = agentId
+          ? backendAgents.filter((a) => a.id === agentId)
+          : backendAgents;
+
+        const mapped: Agent[] = scopedAgents.map((a, idx) => {
           const palette = AVATAR_COLORS[idx % AVATAR_COLORS.length];
           const conversations = (byAgent.get(a.id) || [])
             .sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime())
@@ -955,6 +969,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
 
           return {
             id: a.id,
+            organizationId: a.organization_id || a.user_id || "",
             name: a.name,
             label: initials(a.name),
             avatarColor: palette.bg,
@@ -981,7 +996,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
     return () => {
       cancelled = true;
     };
-  }, [agents, userIdForHistory]);
+  }, [agents, orgFilterId, agentId]);
 
   const displayAgents = useMemo(
     () => (agents.length > 0 ? agents : fetchedAgents),
@@ -994,10 +1009,12 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
 
   const executeDeleteAgent = async (agentId: string) => {
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+    const targetOrgId = fetchedAgents.find((a) => a.id === agentId)?.organizationId || orgFilterId;
+    if (!targetOrgId) return;
     try {
-      const response = await fetch(`${backendUrl}/conversations/by-agent/${agentId}?user_id=${userIdForHistory}`, {
+      const response = await fetch(`${backendUrl}/conversations/by-agent/${agentId}?organization_id=${encodeURIComponent(targetOrgId)}`, {
         method: "DELETE",
-        headers: createUserHeader(userIdForHistory),
+        headers: createUserHeader(targetOrgId),
       });
 
       if (response.ok) {
@@ -1020,10 +1037,12 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
 
   const executeDeleteSession = async (agentId: string, sessionId: string) => {
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "";
+    const targetOrgId = fetchedAgents.find((a) => a.id === agentId)?.organizationId || orgFilterId;
+    if (!targetOrgId) return;
     try {
-      const response = await fetch(`${backendUrl}/conversations/${sessionId}?user_id=${userIdForHistory}`, {
+      const response = await fetch(`${backendUrl}/conversations/${sessionId}?organization_id=${encodeURIComponent(targetOrgId)}`, {
         method: "DELETE",
-        headers: createUserHeader(userIdForHistory),
+        headers: createUserHeader(targetOrgId),
       });
 
       if (response.ok) {
@@ -1071,13 +1090,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
         </div>
       )}
 
-      {!isLoading && !userIdForHistory && (
-        <div style={{ fontSize: 12, color: "#ff5555", padding: "8px 4px" }}>
-          Missing user id.
-        </div>
-      )}
-
-      {!isLoading && !!userIdForHistory && loadError && (
+      {!isLoading && loadError && (
         <div style={{ fontSize: 12, color: "#ff5555", padding: "8px 4px" }}>
           {loadError}
         </div>
@@ -1103,7 +1116,7 @@ export default function AgentHistory({ agents = AGENTS }: { agents?: Agent[] }) 
           key={selected.session.id}
           agent={selected.agent}
           session={selected.session}
-          userId={userIdForHistory}
+          userId={selected.agent.organizationId || orgFilterId}
           onClose={() => setSelected(null)}
           onSessionDelete={handleDeleteSession}
         />
