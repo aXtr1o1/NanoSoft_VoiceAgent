@@ -1,6 +1,5 @@
 # schemas/knowledge_base.py
 from pydantic import BaseModel, ConfigDict
-from uuid import UUID
 from datetime import datetime
 from typing import Optional, Any
 
@@ -12,7 +11,8 @@ class KnowledgeBaseCreate(BaseModel):
 
 
 class KnowledgeBaseResponse(BaseModel):
-    id: UUID
+    id: str
+    admin_id: str
     name: str
     elevenlabs_kb_id: str
     type: str

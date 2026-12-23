@@ -23,150 +23,137 @@ export default function Login({ onLogin }: LoginProps) {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const VALID_PASSWORD = "password";
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim()) return;
+    if (!username.trim() || !password) return;
 
-    if (password.trim() !== VALID_PASSWORD) {
-      setError("Incorrect password. Please try again.");
-      return;
-    }
-
+    setError("");
     setIsLoading(true);
     (async () => {
-      let effectiveUserId = "";
-      let usedBackend = "";
-
-      const primary = normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
-      const candidates = [primary].filter(Boolean);
-
-      for (const base of candidates) {
-        try {
-          const resp = await fetch(`${base}/users/login_verification?username=${encodeURIComponent(username)}`, {
-            method: "GET",
-            headers: {
-              "Content-Type": "application/json",
-              "ngrok-skip-browser-warning": "true",
-            },
-          });
-          if (!resp.ok) continue;
-          const j = await resp.json();
-          if (j && j.id) {
-            effectiveUserId = j.id;
-            usedBackend = base;
-            break;
-          }
-        } catch {
-          continue;
-        }
-      }
-
-      if (!effectiveUserId) {
-        setError("Login failed. Check your connection or username.");
+      const base = normalizeBaseUrl(process.env.NEXT_PUBLIC_BACKEND_URL || "");
+      if (!base) {
+        setError("Backend URL is not configured.");
         setIsLoading(false);
         return;
       }
 
-      onLogin({ userName: username, userId: effectiveUserId });
-
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("ns_user_name", username);
-          localStorage.setItem("ns_user_id", effectiveUserId);
-          sessionStorage.setItem("nanosoft_user_id", effectiveUserId);
-
-          const headers: Record<string, string> = {
+      try {
+        const resp = await fetch(`${base}/admin/login`, {
+          method: "POST",
+          headers: {
             "Content-Type": "application/json",
-            "user-id": effectiveUserId,
             "ngrok-skip-browser-warning": "true",
-          };
-        } catch {
-          // ignore storage errors
-        }
-      }
+          },
+          body: JSON.stringify({
+            admin_name: username.trim(),
+            password,
+          }),
+        });
 
-      setIsLoading(false);
+        const data = await resp.json().catch(() => ({}));
+
+        if (!resp.ok || !data?.authenticated || !data?.admin?.id) {
+          setError(data?.detail || "Invalid admin username or password.");
+          setIsLoading(false);
+          return;
+        }
+
+        const adminId = String(data.admin.id);
+        const adminName = String(data.admin.admin_name || username.trim());
+
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem("ns_admin_id", adminId);
+          } catch {
+            // ignore storage errors
+          }
+        }
+
+        onLogin({ userName: adminName, userId: adminId });
+      } catch {
+        setError("Login failed. Check your connection and try again.");
+      } finally {
+        setIsLoading(false);
+      }
     })();
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center min-h-screen p-4"
-      style={{ background: "#0a0a0a", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 50,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: "100vh",
+        padding: 20,
+        background: "#09090b",
+        fontFamily: "var(--font-geist), 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+      }}
     >
-      {/* Subtle grid background */}
+      {/* Figma Page 2 radial violet ambient glow */}
       <div
-        className="absolute inset-0 pointer-events-none"
         style={{
-          backgroundImage: `
-            linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)
-          `,
-          backgroundSize: "40px 40px",
-        }}
-      />
-
-      {/* Glow accent */}
-      <div
-        className="absolute pointer-events-none"
-        style={{
-          width: 480,
-          height: 480,
-          borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(255,255,255,0.04) 0%, transparent 70%)",
-          top: "50%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          background: "radial-gradient(circle at 50% 45%, rgba(124, 58, 237, 0.14) 0%, rgba(9, 9, 11, 0) 62%)",
         }}
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 24 }}
+        initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        className="relative w-full max-w-[420px] z-10"
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        style={{ position: "relative", width: "100%", maxWidth: 400, margin: "0 auto", zIndex: 10 }}
       >
         {/* Logo / Brand */}
-        <div className="text-center mb-10">
+        <div style={{ textAlign: "center", marginBottom: 28 }}>
           <div
-            className="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-5"
-            style={{ background: "#fff", boxShadow: "0 0 0 1px rgba(255,255,255,0.1)" }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              marginBottom: 16,
+              background: "#ffffff",
+              color: "#09090b",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
+            }}
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              {/* Top Triangle pointing down */}
-              <polygon points="6,2 18,2 12,8" fill="#0a0a0a" />
-              {/* Left Slanted Panel */}
-              <polygon points="3,5 11,13 11,23 3,15" fill="#0a0a0a" />
-              {/* Right Slanted Panel */}
-              <polygon points="21,5 13,13 13,23 21,15" fill="#0a0a0a" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <rect x="6" y="6" width="12" height="12" rx="2" transform="rotate(45 12 12)" />
             </svg>
           </div>
-          <h1 style={{ fontSize: 26, fontWeight: 700, color: "#fff", letterSpacing: "-0.5px", margin: 0 }}>
+          <h1 style={{ fontSize: 24, fontWeight: 700, color: "#ffffff", letterSpacing: "-0.02em", margin: 0 }}>
             NanoSoft AI
           </h1>
-          <p style={{ fontSize: 14, color: "#555", marginTop: 6 }}>
-            Sign in to your workspace
+          <p style={{ fontSize: 13, color: "#71717a", marginTop: 6 }}>
+            Sign in to the Admin Console
           </p>
         </div>
 
         {/* Card */}
         <div
           style={{
-            background: "#111",
-            border: "1px solid #222",
+            background: "#111114",
+            border: "1px solid rgba(255, 255, 255, 0.09)",
             borderRadius: 16,
             overflow: "hidden",
-            boxShadow: "0 24px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.04)",
+            boxShadow: "0 24px 64px rgba(0, 0, 0, 0.65)",
           }}
         >
-          <div style={{ padding: "36px 36px 28px" }}>
-            <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          <div style={{ padding: "28px 28px 24px" }}>
+            <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 
               {/* Username */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#888", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                <label style={{ fontSize: 11, fontWeight: 500, color: "#8b8b96", letterSpacing: "0.06em", textTransform: "uppercase" }}>
                   Username
                 </label>
                 <input
@@ -177,24 +164,24 @@ export default function Login({ onLogin }: LoginProps) {
                   placeholder="Enter your username"
                   style={{
                     width: "100%",
-                    padding: "12px 14px",
-                    background: "#0d0d0d",
-                    border: "1px solid #2a2a2a",
+                    padding: "11px 13px",
+                    background: "#09090b",
+                    border: "1px solid rgba(255, 255, 255, 0.1)",
                     borderRadius: 10,
-                    fontSize: 14,
-                    color: "#fff",
+                    fontSize: 13.5,
+                    color: "#ffffff",
                     outline: "none",
                     transition: "border-color 0.2s",
                     boxSizing: "border-box",
                   }}
-                  onFocus={(e) => (e.target.style.borderColor = "#555")}
-                  onBlur={(e) => (e.target.style.borderColor = "#2a2a2a")}
+                  onFocus={(e) => (e.target.style.borderColor = "rgba(255, 255, 255, 0.28)")}
+                  onBlur={(e) => (e.target.style.borderColor = "rgba(255, 255, 255, 0.1)")}
                 />
               </div>
 
               {/* Password */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 600, color: "#888", letterSpacing: "0.08em", textTransform: "uppercase" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                <label style={{ fontSize: 11, fontWeight: 500, color: "#8b8b96", letterSpacing: "0.06em", textTransform: "uppercase" }}>
                   Password
                 </label>
                 <div style={{ position: "relative" }}>
@@ -206,18 +193,18 @@ export default function Login({ onLogin }: LoginProps) {
                     placeholder="••••••••"
                     style={{
                       width: "100%",
-                      padding: "12px 44px 12px 14px",
-                      background: "#0d0d0d",
-                      border: "1px solid #2a2a2a",
+                      padding: "11px 42px 11px 13px",
+                      background: "#09090b",
+                      border: "1px solid rgba(255, 255, 255, 0.1)",
                       borderRadius: 10,
-                      fontSize: 14,
-                      color: "#fff",
+                      fontSize: 13.5,
+                      color: "#ffffff",
                       outline: "none",
                       transition: "border-color 0.2s",
                       boxSizing: "border-box",
                     }}
-                    onFocus={(e) => (e.target.style.borderColor = "#555")}
-                    onBlur={(e) => (e.target.style.borderColor = error ? "#e53e3e" : "#2a2a2a")}
+                    onFocus={(e) => (e.target.style.borderColor = "rgba(255, 255, 255, 0.28)")}
+                    onBlur={(e) => (e.target.style.borderColor = error ? "#ef4444" : "rgba(255, 255, 255, 0.1)")}
                   />
                   <button
                     type="button"
@@ -340,27 +327,27 @@ export default function Login({ onLogin }: LoginProps) {
           {/* Footer */}
           <div
             style={{
-              padding: "14px 36px",
-              borderTop: "1px solid #1a1a1a",
+              padding: "13px 20px",
+              borderTop: "1px solid rgba(255, 255, 255, 0.07)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 6,
             }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#444" strokeWidth="2">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#71717a" strokeWidth="2">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            <span style={{ fontSize: 11, color: "#444", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 600 }}>
-              Secure · Encrypted · Private
+            <span style={{ fontSize: 11, color: "#71717a", fontWeight: 400 }}>
+              Secure · Encrypted · Private · Restricted to NanoSoft administrators
             </span>
           </div>
         </div>
 
         {/* Bottom text */}
-        <p style={{ textAlign: "center", marginTop: 24, fontSize: 12, color: "#333" }}>
-          © 2026 NanoSoft Technologies
+        <p style={{ textAlign: "center", marginTop: 20, fontSize: 11.5, color: "#52525b" }}>
+          ©  NanoSoft Technologies
         </p>
       </motion.div>
 

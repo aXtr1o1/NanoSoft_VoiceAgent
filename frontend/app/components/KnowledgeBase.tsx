@@ -240,6 +240,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   const [isAddingFile, setIsAddingFile] = useState(false);
   const [isAddingUrl, setIsAddingUrl] = useState(false);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseListItem[]>([]);
+  const [kbSearch, setKbSearch] = useState("");
   const [isKnowledgeBasesLoading, setIsKnowledgeBasesLoading] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"text" | "file" | "url" | null>(null);
   const [activeKnowledgeBase, setActiveKnowledgeBase] = useState<KnowledgeBaseListItem | null>(null);
@@ -277,24 +278,28 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
     }
   }, [isAddFilesOpen, isCreateTextOpen, isAddUrlOpen, activeKnowledgeBase]);
 
-  const getUserId = useCallback(() => {
-    if (userIdProp) return userIdProp;
-    if (typeof window === "undefined") return "";
-    return new URL(window.location.href).searchParams.get("user_id") || "";
+  const getAdminId = useCallback(() => {
+    if (typeof window !== "undefined") {
+      const storedAdminId = localStorage.getItem("ns_admin_id") || "";
+      if (storedAdminId) return storedAdminId;
+    }
+    return userIdProp || "";
   }, [userIdProp]);
 
   const fetchKnowledgeBases = useCallback(async () => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId) {
+    const adminId = getAdminId();
+    if (!BACKEND_URL) {
       setKnowledgeBases([]);
       return;
     }
 
     setIsKnowledgeBasesLoading(true);
     try {
-      const response = await fetch(`${BACKEND_URL}/knowledge-bases?user_id=${encodeURIComponent(userId)}`, {
+      const url = adminId
+        ? `${BACKEND_URL}/knowledge-bases?admin_id=${encodeURIComponent(adminId)}`
+        : `${BACKEND_URL}/knowledge-bases`;
+      const response = await fetch(url, {
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
       });
@@ -317,7 +322,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
     } finally {
       setIsKnowledgeBasesLoading(false);
     }
-  }, [BACKEND_URL, getUserId]);
+  }, [BACKEND_URL, getAdminId]);
 
   // Consolidated effect for handling mobile back button / history
   useEffect(() => {
@@ -352,13 +357,13 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
 
   const handleCreateText = async () => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId || !textName.trim() || !textContent.trim()) return;
+    const adminId = getAdminId();
+    if (!BACKEND_URL || !textName.trim() || !textContent.trim()) return;
 
     setIsCreatingText(true);
     try {
       const formData = new FormData();
-      formData.append("user_id", userId);
+      if (adminId) formData.append("admin_id", adminId);
       formData.append("name", textName.trim());
       formData.append("kb_type", "text");
       formData.append("is_text", "true");
@@ -368,7 +373,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
         method: "POST",
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
         body: formData,
@@ -390,13 +394,13 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   };
 
   const handleAddFile = async () => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId || !selectedFile) return;
+    const adminId = getAdminId();
+    if (!BACKEND_URL || !selectedFile) return;
 
     setIsAddingFile(true);
     try {
       const formData = new FormData();
-      formData.append("user_id", userId);
+      if (adminId) formData.append("admin_id", adminId);
       formData.append("name", selectedFile.name.replace(/\.[^.]+$/, "") || selectedFile.name);
       formData.append("kb_type", "file");
       formData.append("is_text", "false");
@@ -406,7 +410,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
         method: "POST",
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
         body: formData,
@@ -427,13 +430,13 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   };
 
   const handleAddUrl = async () => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId || !urlName.trim() || !urlAddress.trim()) return;
+    const adminId = getAdminId();
+    if (!BACKEND_URL || !urlName.trim() || !urlAddress.trim()) return;
 
     setIsAddingUrl(true);
     try {
       const formData = new FormData();
-      formData.append("user_id", userId);
+      if (adminId) formData.append("admin_id", adminId);
       formData.append("name", urlName.trim());
       formData.append("kb_type", "url");
       formData.append("url", urlAddress.trim());
@@ -441,7 +444,6 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
       const response = await fetch(`${BACKEND_URL}/knowledge-bases`, {
         method: "POST",
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
         body: formData,
@@ -463,14 +465,16 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
   };
 
   const handleDeleteKB = async (kb_id: string) => {
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId) return;
+    const adminId = getAdminId();
+    if (!BACKEND_URL) return;
 
     try {
-      const response = await fetch(`${BACKEND_URL}/knowledge-bases/${kb_id}?user_id=${encodeURIComponent(userId)}`, {
+      const delUrl = adminId
+        ? `${BACKEND_URL}/knowledge-bases/${kb_id}?admin_id=${encodeURIComponent(adminId)}`
+        : `${BACKEND_URL}/knowledge-bases/${kb_id}`;
+      const response = await fetch(delUrl, {
         method: "DELETE",
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
       });
@@ -488,17 +492,19 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
 
   const handleRenameKB = async (kb_id: string, newName: string) => {
     if (!newName.trim()) return;
-    const userId = getUserId();
-    if (!BACKEND_URL || !userId) return;
+    const adminId = getAdminId();
+    if (!BACKEND_URL) return;
 
     try {
       const formData = new FormData();
       formData.append("name", newName.trim());
 
-      const response = await fetch(`${BACKEND_URL}/knowledge-bases/${kb_id}?user_id=${encodeURIComponent(userId)}`, {
+      const patchUrl = adminId
+        ? `${BACKEND_URL}/knowledge-bases/${kb_id}?admin_id=${encodeURIComponent(adminId)}`
+        : `${BACKEND_URL}/knowledge-bases/${kb_id}`;
+      const response = await fetch(patchUrl, {
         method: "PATCH",
         headers: {
-          "user-id": userId,
           "ngrok-skip-browser-warning": "true",
         },
         body: formData,
@@ -559,31 +565,38 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
         />
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 
         <div>
-          <h3 style={{ fontSize: 26, lineHeight: 1.2, marginBottom: 8, fontWeight: 600, letterSpacing: "0.2px" }}>Knowledge Base</h3>
+          <h1 style={{ fontSize: 24, lineHeight: 1.2, margin: 0, fontWeight: 700, letterSpacing: "-0.02em", color: "var(--fg)" }}>
+            Knowledge Base
+          </h1>
+          <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 4 }}>
+            Manage the knowledge that powers your facility-management agents
+          </p>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, maxWidth: 640 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
           <button
             type="button"
             className="panel"
             onClick={() => setIsCreateTextOpen(true)}
             style={{
               textAlign: "left",
-              minHeight: 78,
               display: "flex",
               alignItems: "center",
-              gap: 10,
+              gap: 14,
               cursor: "pointer",
-              padding: "14px 16px",
+              padding: "16px 18px",
             }}
           >
-            <span style={{ fontSize: 16, lineHeight: 1 }}>
+            <span style={{ width: 38, height: 38, borderRadius: 10, background: "var(--bg)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, flexShrink: 0 }}>
               T
             </span>
-            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Create Text</span>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>Create Text</div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginTop: 2 }}>Write policies, FAQs and instructions</div>
+            </div>
           </button>
 
           <button
@@ -592,22 +605,24 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             onClick={() => setIsAddFilesOpen(true)}
             style={{
               textAlign: "left",
-              minHeight: 78,
               display: "flex",
               alignItems: "center",
-              gap: 10,
+              gap: 14,
               cursor: "pointer",
-              padding: "14px 16px",
+              padding: "16px 18px",
             }}
           >
-            <span style={{ fontSize: 16, lineHeight: 1 }}>
+            <span style={{ width: 38, height: 38, borderRadius: 10, background: "var(--bg)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" strokeWidth="1.5" />
                 <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.5" />
                 <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5" />
               </svg>
             </span>
-            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Add Files</span>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>Add Files</div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginTop: 2 }}>Upload manuals, SOPs and documents</div>
+            </div>
           </button>
 
           <button
@@ -616,50 +631,74 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             onClick={() => setIsAddUrlOpen(true)}
             style={{
               textAlign: "left",
-              minHeight: 78,
               display: "flex",
               alignItems: "center",
-              gap: 10,
+              gap: 14,
               cursor: "pointer",
-              padding: "14px 16px",
+              padding: "16px 18px",
             }}
           >
-            <span style={{ fontSize: 16, lineHeight: 1 }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <span style={{ width: 38, height: 38, borderRadius: 10, background: "var(--bg)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </span>
-            <span style={{ fontSize: 20, fontWeight: 500, lineHeight: 1 }}>Import URL</span>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>Import URL</div>
+              <div style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginTop: 2 }}>Connect a facility guide or help page</div>
+            </div>
           </button>
         </div>
 
-        <div className="panel" style={{ minHeight: 180 }}>
+        <div className="panel" style={{ padding: 0, overflow: "visible" }}>
+          <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 15, fontWeight: 600, color: "var(--fg)" }}>Knowledge sources</span>
+              <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: "var(--surface-2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
+                {knowledgeBases.length}
+              </span>
+            </div>
+            <input
+              type="text"
+              value={kbSearch}
+              onChange={(e) => setKbSearch(e.target.value)}
+              placeholder="Search knowledge sources..."
+              style={{ width: 250, maxWidth: "100%", padding: "7px 12px", borderRadius: 9, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--fg)", fontSize: 12.5 }}
+            />
+          </div>
+
+          <div style={{ padding: "8px 10px 14px" }}>
           {isKnowledgeBasesLoading ? (
-            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>Loading knowledge bases...</div>
-          ) : knowledgeBases.length === 0 ? (
-            <div style={{ color: "var(--muted-2)", fontSize: 14 }}>No documents found</div>
+            <div style={{ color: "var(--muted-2)", fontSize: 13, padding: 18 }}>Loading knowledge bases...</div>
+          ) : knowledgeBases.filter((k) => !kbSearch.trim() || k.name.toLowerCase().includes(kbSearch.trim().toLowerCase())).length === 0 ? (
+            <div style={{ color: "var(--muted-2)", fontSize: 13, padding: 18 }}>No documents found</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "2fr 1fr auto",
+                  gridTemplateColumns: "2.2fr 0.8fr 1fr auto",
                   gap: 10,
                   alignItems: "center",
-                  padding: "0 12px 4px",
-                  fontSize: 12,
+                  padding: "8px 12px",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
                   color: "var(--muted-2)",
                   borderBottom: "1px solid var(--border)",
-                  marginBottom: 2,
                 }}
               >
                 <span>Name</span>
+                <span>Type</span>
                 <span>Last updated</span>
-                <span></span>
+                <span style={{ width: 44 }}></span>
               </div>
-              {knowledgeBases.map((kb, index) => {
-                const isLastItem = knowledgeBases.length > 2 && index >= knowledgeBases.length - 2;
+              {knowledgeBases
+                .filter((k) => !kbSearch.trim() || k.name.toLowerCase().includes(kbSearch.trim().toLowerCase()))
+                .map((kb, index, filteredArr) => {
+                const isLastItem = filteredArr.length > 2 && index >= filteredArr.length - 2;
                 return (
                   <div
                     key={kb.id}
@@ -670,27 +709,25 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                       style={{
                         width: "100%",
                         textAlign: "left",
-                        padding: "10px 12px",
-                        border: "1px solid var(--border)",
-                        borderRadius: 8,
-                        background: "var(--surface)",
+                        padding: "11px 12px",
+                        borderBottom: "1px solid var(--border)",
+                        background: "transparent",
                         cursor: "pointer",
                         display: "grid",
-                        gridTemplateColumns: "2fr 1fr auto auto",
+                        gridTemplateColumns: "2.2fr 0.8fr 1fr auto auto",
                         alignItems: "center",
                         gap: 10,
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <div style={{ color: "var(--muted-2)", display: "flex", alignItems: "center", width: 24, justifyContent: "center" }}>
+                        <div style={{ width: 30, height: 30, borderRadius: 8, background: "var(--bg)", border: "1px solid var(--border)", color: "var(--muted-2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                           {kb.type === "url" && <ListLinkIcon />}
                           {kb.type === "text" && <ListTextIcon />}
                           {kb.type === "file" && <ListFileIcon />}
                         </div>
-                        <div style={{ display: "flex", flexDirection: "column" }}>
-                          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
-                        </div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--fg)" }}>{kb.name}</div>
                       </div>
+                      <div style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase" }}>{kb.type}</div>
                       <div style={{ fontSize: 12, color: "var(--muted)" }}>{formatDate(kb.created_at)}</div>
 
                       <div style={{ position: "relative" }}>
@@ -776,6 +813,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               })}
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -945,7 +983,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <path d="M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.5" />
                 </svg>
               </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Add Files</h3>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: "0.2px", color: "var(--fg)" }}>Add Files</h3>
             </div>
 
             <div
@@ -1128,11 +1166,11 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
               >
                 T
               </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Create Text</h3>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: "0.2px", color: "var(--fg)" }}>Create Text</h3>
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Name</div>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Name</div>
               <input
                 type="text"
                 placeholder="Enter a name for your text"
@@ -1154,7 +1192,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Content</div>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>Text Content</div>
               <textarea
                 placeholder="Enter your text content here"
                 value={textContent}
@@ -1292,11 +1330,11 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
                   <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
-              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: "0.2px", color: "var(--fg)" }}>Import URL</h3>
+              <h3 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: "0.2px", color: "var(--fg)" }}>Import URL</h3>
             </div>
 
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Name</div>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Name</div>
               <input
                 type="text"
                 placeholder="e.g. Documentation Hub"
@@ -1318,7 +1356,7 @@ export default function KnowledgeBase({ userId: userIdProp = "", backendUrl: bac
             </div>
 
             <div style={{ marginBottom: 18 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Address</div>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, letterSpacing: "0.4px", textTransform: "uppercase", color: "var(--muted-2)" }}>URL Address</div>
               <input
                 type="url"
                 placeholder="https://example.com/docs"

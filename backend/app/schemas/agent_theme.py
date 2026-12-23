@@ -1,19 +1,18 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
-from uuid import UUID
 
 from pydantic import BaseModel
 
 
 class AgentThemeUpsert(BaseModel):
-    user_id: UUID
+    organization_id: str
     elevenlabs_agent_id: str
     theme: Dict[str, Any]
 
 
 class AgentThemeResponse(BaseModel):
-    id: UUID
-    user_id: UUID
+    id: str
+    organization_id: str
     elevenlabs_agent_id: str
     theme: Dict[str, Any]
     created_at: datetime

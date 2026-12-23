@@ -7,50 +7,60 @@
 # ============================================================
 
 from pydantic import BaseModel, Field
-from typing import Optional
-from uuid import UUID, uuid4
+from typing import List, Optional
 from datetime import datetime
 
-class UserCreate(BaseModel):
-    # client_id is optional — auto-generated as a short UUID if not provided.
-    # Complaint users typically pass their FM client ID.
-    # Service provider users can omit this and get one auto-assigned.
-    client_id: Optional[str] = None
-
+class OrganizationCreate(BaseModel):
     name: str
-
-    # base_url has DUAL PURPOSE depending on agent_type:
-    #   "complaint"        → FM system URL  e.g. "https://fm.example.com"
-    #   "service_provider" → B2C API URL    e.g. "http://213.136.72.226:6047"
     base_url: Optional[str] = None
-
-    # complaint agent only — leave null for service_provider tenants
     jwt_token: Optional[str] = None
     user_id_header: Optional[str] = None
-
-    # Determines which voice agent is created for this tenant
-    # "complaint"        = FM facility complaint agent (default, backward-compatible)
-    # "service_provider" = B2C consumer service booking agent
     agent_type: Optional[str] = "complaint"
+    admin_id: Optional[str] = None
 
 
-
-class UserResponse(BaseModel):
-    id: UUID
-    client_id: str
+class OrganizationResponse(BaseModel):
+    id: str
+    admin_id: Optional[str] = None
     name: str
     base_url: Optional[str] = None
     jwt_token: Optional[str] = None
     user_id_header: Optional[str] = None
     agent_type: Optional[str] = "complaint"
     created_at: datetime
+    agent_count: Optional[int] = 0
+    active_agent_count: Optional[int] = 0
 
     class Config:
         from_attributes = True
 
 
-class UserUpdate(BaseModel):
-    """For updating FM credentials after registration."""
+class OrganizationUpdate(BaseModel):
+    """For updating organisation details and FM/B2C credentials."""
+    name: Optional[str] = None
+    agent_type: Optional[str] = None
     base_url: Optional[str] = None
     jwt_token: Optional[str] = None
     user_id_header: Optional[str] = None
+
+
+class VerifyUrlRequest(BaseModel):
+    name: Optional[str] = None
+    agent_type: str = "complaint"
+    base_url: Optional[str] = None
+    jwt_token: Optional[str] = None
+    user_id_header: Optional[str] = None
+
+
+class EndpointCheckItem(BaseModel):
+    path: str
+    ok: bool
+    status_code: Optional[int] = None
+
+
+class VerifyUrlResponse(BaseModel):
+    reachable: bool
+    resolved_url: str
+    status_code: Optional[int] = None
+    message: str
+    endpoints: Optional[List[EndpointCheckItem]] = None

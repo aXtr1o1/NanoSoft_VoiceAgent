@@ -1,14 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.orm import Session
-from uuid import UUID
 from typing import List, Optional
 import os
 import uuid
 
 from database import get_db
 from models.knowledge_base import KnowledgeBase
-from models.user import User
+from models.admin import Admin
 from schemas.knowledge_base import KnowledgeBaseResponse
+from utils.id_generator import generate_prefixed_id
 from services.knowledge_base_service import (
     create_kb_from_text,
     create_kb_from_file,
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/knowledge-bases", tags=["Knowledge Base"])
 
 @router.post("", response_model=KnowledgeBaseResponse)
 async def create_knowledge_base(
-    user_id: UUID = Form(...),
+    admin_id: Optional[str] = Form(None),
     name: str = Form(...),
     kb_type: str = Form(...),  # "text", "file", or "url"
     content: Optional[str] = Form(None),  # For text
@@ -33,40 +33,29 @@ async def create_knowledge_base(
     db: Session = Depends(get_db)
 ):
     """
-    Create a knowledge base - either from text or file.
-    
-    **For TEXT KB:**
-    - kb_type = "text"
-    - name = your KB name
-    - content = your text content
-    - file = (leave empty)
-    
-    **For FILE KB:**
-    - kb_type = "file"
-    - name = your KB name
-    - content = (leave empty)
-    - file = upload your PDF/file
-    
-    **For URL KB:**
-    - kb_type = "url"
-    - name = your KB name
-    - url = the webpage URL to scrape
+    Create a knowledge base under an Admin account - either from text, file, or URL.
     """
-    logger.info(f"Creating KB | user_id={user_id} | name={name} | type={kb_type}")
-    
-    # ✅ FIX: Handle empty strings from Swagger UI
+    resolved_admin_id = (admin_id or "").strip()
+    if not resolved_admin_id:
+        first_admin = db.query(Admin).first()
+        if not first_admin:
+            raise HTTPException(status_code=400, detail="admin_id is required and no admin exists.")
+        resolved_admin_id = first_admin.id
+
+    logger.info(f"Creating KB | admin_id={resolved_admin_id} | name={name} | type={kb_type}")
+
+    # Handle empty strings from Swagger UI
     if content is not None and content.strip() == "":
         content = None
-    
-    # ✅ FIX: Handle when file is sent as empty string
+
     if file is not None and hasattr(file, 'filename') and file.filename == "":
         file = None
-    
-    # Validate user
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        logger.warning(f"User not found | user_id={user_id}")
-        raise HTTPException(status_code=404, detail="User not found")
+
+    # Validate admin
+    admin = db.query(Admin).filter(Admin.id == resolved_admin_id).first()
+    if not admin:
+        logger.warning(f"Admin not found | admin_id={resolved_admin_id}")
+        raise HTTPException(status_code=404, detail="Admin not found")
     
     # Validate kb_type
     if kb_type not in ["text", "file", "url"]:
@@ -118,9 +107,10 @@ async def create_knowledge_base(
         logger.error(f"KB creation failed | error={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"KB creation failed: {str(e)}")
     
-    # Save to DB
+    # Save to DB under Admin
     kb = KnowledgeBase(
-        user_id=user_id,
+        id=generate_prefixed_id(db, "KB", "knowledge_bases"),
+        admin_id=resolved_admin_id,
         name=name,
         elevenlabs_kb_id=kb_id,
         type=kb_type,
@@ -135,73 +125,89 @@ async def create_knowledge_base(
 
 
 @router.get("", response_model=List[KnowledgeBaseResponse])
-def list_knowledge_bases(user_id: UUID, db: Session = Depends(get_db)):
-    """List all KBs for a user"""
-    logger.info(f"Listing KBs | user_id={user_id}")
-    
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    
-    kbs = db.query(KnowledgeBase).filter(KnowledgeBase.user_id == user_id).order_by(KnowledgeBase.created_at.desc()).all()
-    logger.info(f"Found {len(kbs)} KBs | user_id={user_id}")
+def list_knowledge_bases(
+    admin_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """List KBs for an Admin, or all KBs if admin_id is omitted."""
+    resolved_admin_id = admin_id
+    logger.info(f"Listing KBs | admin_id={resolved_admin_id}")
+
+    if resolved_admin_id is not None:
+        admin = db.query(Admin).filter(Admin.id == resolved_admin_id).first()
+        if not admin:
+            raise HTTPException(status_code=404, detail="Admin not found")
+        kbs = db.query(KnowledgeBase).filter(KnowledgeBase.admin_id == resolved_admin_id).order_by(KnowledgeBase.created_at.desc()).all()
+    else:
+        kbs = db.query(KnowledgeBase).order_by(KnowledgeBase.created_at.desc()).all()
+
+    logger.info(f"Found {len(kbs)} KBs | admin_id={resolved_admin_id}")
     return kbs
 
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseResponse)
-def get_knowledge_base(kb_id: UUID, user_id: UUID, db: Session = Depends(get_db)):
+def get_knowledge_base(
+    kb_id: str,
+    admin_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
     """Get a specific KB"""
-    logger.info(f"Fetching KB | kb_id={kb_id} | user_id={user_id}")
-    
-    kb = db.query(KnowledgeBase).filter(
-        KnowledgeBase.id == kb_id,
-        KnowledgeBase.user_id == user_id
-    ).first()
-    
+    resolved_admin_id = admin_id
+    logger.info(f"Fetching KB | kb_id={kb_id} | admin_id={resolved_admin_id}")
+
+    query = db.query(KnowledgeBase).filter(KnowledgeBase.id == kb_id)
+    if resolved_admin_id:
+        query = query.filter(KnowledgeBase.admin_id == resolved_admin_id)
+    kb = query.first()
+
     if not kb:
         logger.warning(f"KB not found | kb_id={kb_id}")
         raise HTTPException(status_code=404, detail="KB not found")
-    
+    return kb
+
+
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)
 def rename_knowledge_base(
-    kb_id: UUID, 
-    user_id: UUID = Query(...), 
-    name: str = Form(...), 
+    kb_id: str,
+    admin_id: Optional[str] = Query(None),
+    name: str = Form(...),
     db: Session = Depends(get_db)
 ):
     """Rename a KB in the local database"""
-    logger.info(f"Renaming KB | kb_id={kb_id} | user_id={user_id} | new_name={name}")
-    
-    kb = db.query(KnowledgeBase).filter(
-        KnowledgeBase.id == kb_id,
-        KnowledgeBase.user_id == user_id
-      ).first()
-    
+    resolved_admin_id = admin_id
+    logger.info(f"Renaming KB | kb_id={kb_id} | admin_id={resolved_admin_id} | new_name={name}")
+
+    query = db.query(KnowledgeBase).filter(KnowledgeBase.id == kb_id)
+    if resolved_admin_id:
+        query = query.filter(KnowledgeBase.admin_id == resolved_admin_id)
+    kb = query.first()
+
     if not kb:
         logger.warning(f"KB not found for rename | kb_id={kb_id}")
         raise HTTPException(status_code=404, detail="KB not found")
-        
+
     kb.name = name
     db.commit()
     db.refresh(kb)
-    
+
     logger.info(f"KB renamed successfully | kb_id={kb_id}")
     return kb
 
 
 @router.delete("/{kb_id}")
 async def delete_knowledge_base(
-    kb_id: UUID, 
-    user_id: UUID = Query(...), 
+    kb_id: str,
+    admin_id: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Delete a KB (from both DB and ElevenLabs)"""
-    logger.info(f"Deleting KB | kb_id={kb_id} | user_id={user_id}")
-    
-    kb = db.query(KnowledgeBase).filter(
-        KnowledgeBase.id == kb_id,
-        KnowledgeBase.user_id == user_id
-    ).first()
+    resolved_admin_id = admin_id
+    logger.info(f"Deleting KB | kb_id={kb_id} | admin_id={resolved_admin_id}")
+
+    query = db.query(KnowledgeBase).filter(KnowledgeBase.id == kb_id)
+    if resolved_admin_id:
+        query = query.filter(KnowledgeBase.admin_id == resolved_admin_id)
+    kb = query.first()
     
     if not kb:
         logger.warning(f"KB not found for deletion | kb_id={kb_id}")
